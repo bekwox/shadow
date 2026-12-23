@@ -11,12 +11,13 @@ export type ArenaId =
   | 'moonlit_battlefield'
   | 'final_shadow';
 
-export type GameMode = 'story' | 'training' | 'survival' | 'boss' | 'tournament';
+export type GameMode = 'story' | 'training' | 'survival' | 'boss' | 'tournament' | 'local_mp' | 'online_mp';
 
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 
 export type AppScreen =
   | 'title'
+  | 'multiplayer'
   | 'story_select'
   | 'boss_select'
   | 'arena_hub'
@@ -670,6 +671,10 @@ export interface MatchSummary {
   newlyUnlockedFighters: FighterId[];
   newlyUnlockedArenas: ArenaId[];
   enemyName: string;
+  playerName?: string;
+  winnerSide?: 'player' | 'enemy';
+  isMultiplayer?: boolean;
+  friendlyMatch?: boolean;
   arenaId: ArenaId;
   hasNextLevel: boolean;
   nextChapter?: number;
@@ -719,5 +724,145 @@ export interface HudSnapshot {
   isBossFight: boolean;
   chapterNumber?: number;
   tournamentRound?: number;
+  isLocalMp?: boolean;
+  isOnlineMp?: boolean;
+  onlineRole?: MultiplayerRole;
+  onlineConnectionPhase?: ConnectionPhase;
+  onlinePingMs?: number | null;
+  onlineRoomId?: string;
+  friendlyMatch?: boolean;
   summary: MatchSummary | null;
 }
+
+export type MultiplayerRole = 'host' | 'guest';
+
+export type OnlineMatchType = 'online_1v1' | 'friendly';
+
+export type ConnectionPhase =
+  | 'idle'
+  | 'unconfigured'
+  | 'creating'
+  | 'joining'
+  | 'waiting_peer'
+  | 'signaling'
+  | 'connecting'
+  | 'connected'
+  | 'reconnecting'
+  | 'disconnected'
+  | 'closed'
+  | 'error';
+
+export interface RoomPlayerInfo {
+  id: string;
+  name: string;
+  fighterId: FighterId;
+  ready: boolean;
+  connected: boolean;
+  lastSeen: number;
+}
+
+export interface RoomState {
+  roomId: string;
+  status: 'lobby' | 'playing' | 'closed';
+  matchType: OnlineMatchType;
+  arenaId: ArenaId;
+  createdAt: number;
+  updatedAt: number;
+  host: RoomPlayerInfo;
+  guest: RoomPlayerInfo | null;
+  rematchHost: boolean;
+  rematchGuest: boolean;
+}
+
+export interface NetInputPacket {
+  type: 'input';
+  seq: number;
+  t: number;
+  left: boolean;
+  right: boolean;
+  up: boolean;
+  down: boolean;
+  light: boolean;
+  heavy: boolean;
+  kick: boolean;
+  heavyKick: boolean;
+  special: boolean;
+  block: boolean;
+  lightPressed: boolean;
+  heavyPressed: boolean;
+  kickPressed: boolean;
+  heavyKickPressed: boolean;
+  specialPressed: boolean;
+  jumpPressed: boolean;
+  runDir: -1 | 0 | 1;
+}
+
+export interface NetFighterSnapshot {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  facing: 1 | -1;
+  hp: number;
+  maxHp: number;
+  energy: number;
+  maxEnergy: number;
+  action: FighterAction;
+  actionTime: number;
+  hitFlash: number;
+  parryFlash: number;
+  invulnTime: number;
+  comboCount: number;
+  maxCombo: number;
+  parries: number;
+  damageDealt: number;
+  sprinting: boolean;
+  auraAlpha: number;
+}
+
+export interface NetProjectileSnapshot {
+  id: number;
+  ownerSide: 'player' | 'enemy';
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  width: number;
+  height: number;
+  damage: number;
+  color: string;
+  secondaryColor: string;
+  kind: Projectile['kind'];
+  life: number;
+  maxLife: number;
+  hit: boolean;
+  facing: 1 | -1;
+}
+
+export interface NetMatchSnapshot {
+  type: 'snapshot';
+  seq: number;
+  t: number;
+  phase: MatchPhase;
+  round: number;
+  timer: number;
+  playerRounds: number;
+  enemyRounds: number;
+  bannerText: string;
+  bannerSubtext: string;
+  player: NetFighterSnapshot;
+  enemy: NetFighterSnapshot;
+  projectiles: NetProjectileSnapshot[];
+  summary: MatchSummary | null;
+}
+
+export type NetChannelMessage =
+  | NetInputPacket
+  | NetMatchSnapshot
+  | { type: 'ping'; ts: number }
+  | { type: 'pong'; ts: number }
+  | { type: 'rematch_request'; from: MultiplayerRole }
+  | { type: 'rematch_start'; arenaId: ArenaId; hostFighter: FighterId; guestFighter: FighterId }
+  | { type: 'return_lobby' }
+  | { type: 'leave_match'; from: MultiplayerRole };
+

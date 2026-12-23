@@ -6,10 +6,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArenaHubModal } from './components/ArenaHubModal';
 import { ArenaSelectModal } from './components/ArenaSelectModal';
+import { DualTouchControls } from './components/DualTouchControls';
 import { EquipmentModal } from './components/EquipmentModal';
 import { FightHUD } from './components/FightHUD';
 import { FightOverlay } from './components/FightOverlay';
 import { ModeSelectModal } from './components/ModeSelectModal';
+import { MultiplayerModal } from './components/MultiplayerModal';
 import { RosterForgeModal } from './components/RosterForgeModal';
 import { SettingsModal } from './components/SettingsModal';
 import { StoryCinematicModal } from './components/StoryCinematicModal';
@@ -17,6 +19,12 @@ import { TitleScreen } from './components/TitleScreen';
 import { TouchControls } from './components/TouchControls';
 import { TournamentModal } from './components/TournamentModal';
 import { soundEngine } from './game/audio';
+import {
+  OnlineMultiplayerSession,
+  OnlineSessionSnapshot,
+} from './game/multiplayer/onlineSession';
+import { clearRoomIdFromUrl, getRoomIdFromUrl } from './game/multiplayer/validation';
+import { isFirebaseRtdbConfigured, getMissingFirebaseEnvKeys } from './game/multiplayer/firebaseConfig';
 import {
   ARENAS,
   BOSS_ENCOUNTERS,
@@ -80,6 +88,23 @@ export default function App() {
     | { kind: 'boss'; boss: BossEncounter }
     | null
   >(null);
+
+  // Multiplayer session & UI state
+  const mpSessionRef = useRef<OnlineMultiplayerSession | null>(null);
+  const lastStartedOnlineRoomRef = useRef<string | null>(null);
+  const [inviteRoomCode, setInviteRoomCode] = useState<string>('');
+  const [rematchWaiting, setRematchWaiting] = useState(false);
+  const [onlineState, setOnlineState] = useState<OnlineSessionSnapshot>(() => ({
+    phase: isFirebaseRtdbConfigured() ? 'idle' : 'unconfigured',
+    role: null,
+    roomId: null,
+    inviteUrl: '',
+    room: null,
+    pingMs: null,
+    error: null,
+    dataChannelOpen: false,
+    missingEnvKeys: getMissingFirebaseEnvKeys(),
+  }));
 
   // Sync audio mute & volume settings immediately on load/change
   useEffect(() => {
@@ -306,6 +331,110 @@ export default function App() {
       engineRef.current = null;
     };
   }, [handleMatchComplete]);
+
+  // Launch synchronized Online 1v1 match for both Host and Guest
+  const launchOnlineMatchFromRoom = useCallback(
+    (room: NonNullable<OnlineSessionSnapshot['room']>, role: 'host' | 'guest') => {
+      if (!engineRef.current) return;
+      setRematchWaiting(false);
+      engineRef.current.startMatch({
+        mode: 'online_mp',
+        playerId: room.host.fighterId,
+        enemyId: room.guest?.fighterId ?? 'draven',
+        playerNameOverride: room.host.name,
+        enemyNameOverride: room.guest?.name ?? 'Player 2',
+        arenaId: room.arenaId,
+        difficulty: 'normal',
+        enemyHpScale: 1,
+        enemyPowerScale: 1,
+        onlineRole: role,
+        onlineRoomId: room.roomId,
+        friendlyMatch: room.matchType === 'friendly',
+      });
+      engineRef.current.setOnlineStatus(
+        mpSessionRef.current?.getSnapshot().phase ?? 'connected',
+        mpSessionRef.current?.getSnapshot().pingMs ?? null
+      );
+      setScreen('playing');
+    },
+    []
+  );
+
+  // Initialize real Firebase RTDB + WebRTC session once & inspect ?room= invite param
+  useEffect(() => {
+    const inviteCode = getRoomIdFromUrl();
+    if (inviteCode) {
+      setInviteRoomCode(inviteCode);
+      setScreen('multiplayer');
+    }
+
+    const session = new OnlineMultiplayerSession({
+      onStateChange: (snapshot) => {
+        setOnlineState(snapshot);
+        engineRef.current?.setOnlineStatus(snapshot.phase, snapshot.pingMs);
+        if (
+          snapshot.room &&
+          snapshot.role &&
+          snapshot.room.status === 'playing' &&
+          snapshot.room.guest
+        ) {
+          const matchKey = `${snapshot.room.roomId}:${snapshot.room.host.fighterId}:${snapshot.room.guest.fighterId}:${snapshot.room.arenaId}`;
+          if (lastStartedOnlineRoomRef.current !== matchKey) {
+            lastStartedOnlineRoomRef.current = matchKey;
+            launchOnlineMatchFromRoom(snapshot.room, snapshot.role);
+          }
+        }
+        if (snapshot.room && snapshot.room.status === 'lobby') {
+          lastStartedOnlineRoomRef.current = null;
+        }
+      },
+      onRemoteInput: (packet) => {
+        engineRef.current?.setRemoteInput(packet);
+      },
+      onRemoteSnapshot: (snap) => {
+        engineRef.current?.applyNetworkSnapshot(snap);
+      },
+      onRematchStart: (arenaId, hostFighter, guestFighter) => {
+        const cur = session.getSnapshot();
+        if (!cur.room || !cur.role) return;
+        const updatedRoom = {
+          ...cur.room,
+          arenaId,
+          host: { ...cur.room.host, fighterId: hostFighter },
+          guest: cur.room.guest ? { ...cur.room.guest, fighterId: guestFighter } : null,
+          status: 'playing' as const,
+        };
+        launchOnlineMatchFromRoom(updatedRoom, cur.role);
+      },
+      onReturnLobby: () => {
+        lastStartedOnlineRoomRef.current = null;
+        setRematchWaiting(false);
+        setHud(null);
+        engineRef.current?.setDemoMode();
+        setScreen('multiplayer');
+      },
+      onPeerLeft: () => {
+        lastStartedOnlineRoomRef.current = null;
+        setRematchWaiting(false);
+      },
+    });
+    mpSessionRef.current = session;
+
+    return () => {
+      session.destroy();
+      mpSessionRef.current = null;
+    };
+  }, [launchOnlineMatchFromRoom]);
+
+  // Attach engine WebRTC outgoing callbacks whenever engine & session exist
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.setNetCallbacks({
+      onSendInput: (packet) => mpSessionRef.current?.sendInput(packet),
+      onSendSnapshot: (snapshot) => mpSessionRef.current?.sendSnapshot(snapshot),
+    });
+  }, [screen]);
 
   const handleToggleMute = useCallback(() => {
     soundEngine.unlock();
@@ -581,12 +710,47 @@ export default function App() {
     handleStartStoryChapter(ch);
   }, [progress.storyCompleted, handleStartStoryChapter]);
 
+  const handleStartLocalMatch = useCallback(
+    (options: {
+      p1Name: string;
+      p2Name: string;
+      p1Fighter: FighterId;
+      p2Fighter: FighterId;
+      arenaId: ArenaId;
+      friendlyMatch: boolean;
+    }) => {
+      soundEngine.unlock();
+      soundEngine.playUiClick();
+      setRematchWaiting(false);
+      engineRef.current?.startMatch({
+        mode: 'local_mp',
+        playerId: options.p1Fighter,
+        enemyId: options.p2Fighter,
+        playerNameOverride: options.p1Name,
+        enemyNameOverride: options.p2Name,
+        arenaId: options.arenaId,
+        difficulty: 'normal',
+        enemyHpScale: 1,
+        enemyPowerScale: 1,
+        friendlyMatch: options.friendlyMatch,
+      });
+      setScreen('playing');
+    },
+    []
+  );
+
   const handleQuitMenu = useCallback(() => {
     soundEngine.playUiClick();
+    if (hud?.isOnlineMp) {
+      void mpSessionRef.current?.leaveRoom(true);
+      clearRoomIdFromUrl();
+    }
+    lastStartedOnlineRoomRef.current = null;
+    setRematchWaiting(false);
     setScreen('title');
     setHud(null);
     engineRef.current?.setDemoMode();
-  }, []);
+  }, [hud?.isOnlineMp]);
 
   const handleNextLevel = useCallback(() => {
     const s = hud?.summary;
@@ -898,6 +1062,10 @@ export default function App() {
     engineRef.current?.setTouchControl(control, pressed);
   }, []);
 
+  const handleP2TouchControl = useCallback((control: keyof InputState, pressed: boolean) => {
+    engineRef.current?.setP2TouchControl(control, pressed);
+  }, []);
+
   const showTouch =
     screen === 'playing' &&
     hud?.phase === 'fight' &&
@@ -968,6 +1136,11 @@ export default function App() {
             setScreen('arena_hub');
           }}
           onStartTraining={handleStartTraining}
+          onOpenMultiplayer={() => {
+            soundEngine.unlock();
+            soundEngine.playUiClick();
+            setScreen('multiplayer');
+          }}
           onOpenWeapons={() => {
             soundEngine.unlock();
             soundEngine.playUiClick();
@@ -997,6 +1170,44 @@ export default function App() {
           }}
           onToggleMute={handleToggleMute}
           onToggleFullscreen={handleToggleFullscreen}
+        />
+      )}
+
+      {/* Multiplayer Hub / Online Lobby / Local 2-Player Select */}
+      {screen === 'multiplayer' && (
+        <MultiplayerModal
+          initialRoomCode={inviteRoomCode}
+          defaultPlayerName={FIGHTERS[progress.selectedFighter]?.name ?? 'Player 1'}
+          defaultFighter={progress.selectedFighter}
+          defaultArena={progress.selectedArena}
+          online={onlineState}
+          isConfigured={isFirebaseRtdbConfigured()}
+          onBack={() => {
+            soundEngine.playUiClick();
+            clearRoomIdFromUrl();
+            setInviteRoomCode('');
+            setScreen('title');
+          }}
+          onStartLocalMatch={handleStartLocalMatch}
+          onCreateRoom={async (opts) => (await mpSessionRef.current?.createRoom(opts)) ?? false}
+          onJoinRoom={async (opts) => (await mpSessionRef.current?.joinRoom(opts)) ?? false}
+          onUpdateLocalPlayer={async (patch) => {
+            await mpSessionRef.current?.updateLocalPlayer(patch);
+          }}
+          onUpdateRoomSettings={async (patch) => {
+            await mpSessionRef.current?.updateRoomSettings(patch);
+          }}
+          onStartOnlineMatch={async () => {
+            await mpSessionRef.current?.startMatch();
+          }}
+          onCloseRoom={async () => {
+            clearRoomIdFromUrl();
+            await mpSessionRef.current?.closeRoom();
+          }}
+          onLeaveRoom={async () => {
+            clearRoomIdFromUrl();
+            await mpSessionRef.current?.leaveRoom(true);
+          }}
         />
       )}
 
@@ -1195,6 +1406,7 @@ export default function App() {
           <FightOverlay
             hud={hud}
             touchMode={progress.showTouchControls}
+            rematchWaiting={rematchWaiting}
             onCycleTouchMode={handleCycleTouchMode}
             onOpenSettings={() => {
               soundEngine.playUiClick();
@@ -1206,12 +1418,25 @@ export default function App() {
             }}
             onRestart={() => {
               setShowPauseSettings(false);
-              engineRef.current?.restartMatch();
+              if (hud.isOnlineMp) {
+                setRematchWaiting(true);
+                void mpSessionRef.current?.requestRematch();
+              } else {
+                engineRef.current?.restartMatch();
+              }
             }}
             onNextLevel={() => {
               setShowPauseSettings(false);
               handleNextLevel();
             }}
+            onReturnLobby={
+              hud.isOnlineMp
+                ? () => {
+                    setShowPauseSettings(false);
+                    void mpSessionRef.current?.returnToLobby();
+                  }
+                : undefined
+            }
             onQuitMenu={() => {
               setShowPauseSettings(false);
               handleQuitMenu();
@@ -1240,7 +1465,18 @@ export default function App() {
             />
           )}
 
-          {showTouch && (
+          {showTouch && hud.isLocalMp && (
+            <DualTouchControls
+              p1Accent={hud.playerAccent}
+              p2Accent={hud.enemyAccent}
+              p1SpecialReady={hud.playerEnergy >= hud.playerMaxEnergy}
+              p2SpecialReady={hud.enemyEnergy >= hud.enemyMaxEnergy}
+              onP1Control={handleTouchControl}
+              onP2Control={handleP2TouchControl}
+            />
+          )}
+
+          {showTouch && !hud.isLocalMp && (
             <TouchControls
               onControl={handleTouchControl}
               specialReady={hud.playerEnergy >= hud.playerMaxEnergy}

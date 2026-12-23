@@ -31,6 +31,7 @@ import {
   ArenaId,
   AttackSpec,
   ClothNode,
+  ConnectionPhase,
   DifficultyLevel,
   FighterAction,
   FighterConfig,
@@ -43,7 +44,11 @@ import {
   InputState,
   MatchPhase,
   MatchSummary,
+  MultiplayerRole,
   MusicTheme,
+  NetFighterSnapshot,
+  NetInputPacket,
+  NetMatchSnapshot,
   Particle,
   PlayerProgress,
   Projectile,
@@ -298,6 +303,10 @@ export interface MatchConfig {
   survivalWave?: number;
   survivalScore?: number;
   tournamentRound?: number;
+  playerNameOverride?: string;
+  onlineRole?: MultiplayerRole;
+  onlineRoomId?: string;
+  friendlyMatch?: boolean;
 }
 
 export class ShadowCombatEngine {
@@ -374,6 +383,17 @@ export class ShadowCombatEngine {
   // Inputs (kept in sync with InputManager for backwards compatibility)
   private keyInput: InputState = this.emptyInput();
   private touchInput: InputState = this.emptyInput();
+
+  // Multiplayer networking state
+  private onlineConnectionPhase: ConnectionPhase = 'idle';
+  private onlinePingMs: number | null = null;
+  private remoteInputState: InputState = this.emptyInput();
+  private remoteInputUpdatedAt = -10;
+  private netSendTimer = 0;
+  private netSeq = 0;
+  private lastSentInputKey = '';
+  private onNetInputSend?: (packet: NetInputPacket) => void;
+  private onNetSnapshotSend?: (snapshot: NetMatchSnapshot) => void;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -478,6 +498,8 @@ export class ShadowCombatEngine {
     this.demoMode = true;
     this.phase = 'fight';
     this.summary = null;
+    this.inputManager.setLocalMultiplayer(false);
+    this.remoteInputState = this.emptyInput();
     if (arenaId) {
       this.matchConfig.arenaId = arenaId;
     }
@@ -527,6 +549,11 @@ export class ShadowCombatEngine {
     this.arenaRunParries = 0;
     this.summary = null;
     this.matchResultEmitted = false;
+    this.inputManager.setLocalMultiplayer(config.mode === 'local_mp');
+    this.remoteInputState = this.emptyInput();
+    this.remoteInputUpdatedAt = -10;
+    this.netSendTimer = 0;
+    this.lastSentInputKey = '';
     this.clearInputEdges();
     this.setupRound(true);
     this.emitHud();
@@ -542,10 +569,12 @@ export class ShadowCombatEngine {
 
   public togglePause(): void {
     if (this.demoMode) return;
+    if (this.matchConfig.mode === 'online_mp') return;
     if (this.phase === 'fight') {
       this.phase = 'paused';
       this.keyInput = this.emptyInput();
       this.touchInput = this.emptyInput();
+      this.inputManager.clearAll();
       soundEngine.setPaused(true);
       this.emitHud();
     } else if (this.phase === 'paused') {
@@ -599,6 +628,157 @@ export class ShadowCombatEngine {
     this.inputManager.setTouchControl(control, pressed, this.globalTime);
   }
 
+  public setP2TouchControl(control: keyof InputState, pressed: boolean): void {
+    soundEngine.unlock();
+    this.inputManager.setP2TouchControl(control, pressed, this.globalTime);
+  }
+
+  public setNetCallbacks(callbacks: {
+    onSendInput?: (packet: NetInputPacket) => void;
+    onSendSnapshot?: (snapshot: NetMatchSnapshot) => void;
+  }): void {
+    this.onNetInputSend = callbacks.onSendInput;
+    this.onNetSnapshotSend = callbacks.onSendSnapshot;
+  }
+
+  public setOnlineStatus(phase: ConnectionPhase, pingMs: number | null): void {
+    this.onlineConnectionPhase = phase;
+    this.onlinePingMs = pingMs;
+    if (this.matchConfig.mode === 'online_mp' && !this.demoMode) {
+      this.emitHud();
+    }
+  }
+
+  public setRemoteInput(packet: NetInputPacket): void {
+    this.remoteInputState = {
+      left: Boolean(packet.left),
+      right: Boolean(packet.right),
+      up: Boolean(packet.up),
+      down: Boolean(packet.down),
+      light: Boolean(packet.light),
+      heavy: Boolean(packet.heavy),
+      kick: Boolean(packet.kick),
+      heavyKick: Boolean(packet.heavyKick),
+      special: Boolean(packet.special),
+      block: Boolean(packet.block),
+      // Preserve buffered edge taps arriving between simulation ticks
+      lightPressed: this.remoteInputState.lightPressed || Boolean(packet.lightPressed),
+      heavyPressed: this.remoteInputState.heavyPressed || Boolean(packet.heavyPressed),
+      kickPressed: this.remoteInputState.kickPressed || Boolean(packet.kickPressed),
+      heavyKickPressed: this.remoteInputState.heavyKickPressed || Boolean(packet.heavyKickPressed),
+      specialPressed: this.remoteInputState.specialPressed || Boolean(packet.specialPressed),
+      jumpPressed: this.remoteInputState.jumpPressed || Boolean(packet.jumpPressed),
+      runDir: packet.runDir === -1 || packet.runDir === 1 ? packet.runDir : 0,
+    };
+    this.remoteInputUpdatedAt = this.globalTime;
+  }
+
+  private consumeRemoteInput(): InputState {
+    if (this.globalTime - this.remoteInputUpdatedAt > 0.65) {
+      this.remoteInputState = this.emptyInput();
+      return this.emptyInput();
+    }
+    const copy: InputState = { ...this.remoteInputState };
+    this.remoteInputState.lightPressed = false;
+    this.remoteInputState.heavyPressed = false;
+    this.remoteInputState.kickPressed = false;
+    this.remoteInputState.heavyKickPressed = false;
+    this.remoteInputState.specialPressed = false;
+    this.remoteInputState.jumpPressed = false;
+    return copy;
+  }
+
+  private serializeFighter(f: FighterRuntime): NetFighterSnapshot {
+    return {
+      x: Math.round(f.x * 10) / 10,
+      y: Math.round(f.y * 10) / 10,
+      vx: Math.round(f.vx),
+      vy: Math.round(f.vy),
+      facing: f.facing,
+      hp: Math.round(f.hp),
+      maxHp: Math.round(f.maxHp),
+      energy: Math.round(f.energy),
+      maxEnergy: Math.round(f.maxEnergy),
+      action: f.action,
+      actionTime: Math.round(f.actionTime * 1000) / 1000,
+      hitFlash: Math.round(f.hitFlash * 100) / 100,
+      parryFlash: Math.round(f.parryFlash * 100) / 100,
+      invulnTime: Math.round(f.invulnTime * 100) / 100,
+      comboCount: f.comboCount,
+      maxCombo: f.maxCombo,
+      parries: f.parries,
+      damageDealt: Math.round(f.damageDealt),
+      sprinting: f.sprinting,
+      auraAlpha: Math.round(f.auraAlpha * 100) / 100,
+    };
+  }
+
+  private applyFighterSnapshot(target: FighterRuntime, snap: NetFighterSnapshot): void {
+    const prevHp = target.hp;
+    const prevParry = target.parryFlash;
+    target.x = snap.x;
+    target.y = snap.y;
+    target.vx = snap.vx;
+    target.vy = snap.vy;
+    target.facing = snap.facing;
+    target.hp = snap.hp;
+    target.maxHp = snap.maxHp;
+    target.energy = snap.energy;
+    target.maxEnergy = snap.maxEnergy;
+    if (target.action !== snap.action) {
+      target.action = snap.action;
+      target.actionTime = snap.actionTime;
+    } else {
+      target.actionTime = snap.actionTime;
+    }
+    target.hitFlash = snap.hitFlash;
+    target.parryFlash = snap.parryFlash;
+    target.invulnTime = snap.invulnTime;
+    target.comboCount = snap.comboCount;
+    target.maxCombo = snap.maxCombo;
+    target.parries = snap.parries;
+    target.damageDealt = snap.damageDealt;
+    target.sprinting = snap.sprinting;
+    target.auraAlpha = snap.auraAlpha;
+
+    if (snap.hp < prevHp) {
+      this.spawnSparks(target.x, target.y + 84, 8, target.config.accentColor);
+      soundEngine.playHit(prevHp - snap.hp > 12);
+    }
+    if (snap.parryFlash > prevParry + 0.08) {
+      this.spawnSparks(target.x + target.facing * 26, target.y + 92, 12, '#7ce6ff');
+      soundEngine.playSwordClash();
+    }
+  }
+
+  public applyNetworkSnapshot(snap: NetMatchSnapshot): void {
+    if (this.matchConfig.mode !== 'online_mp' || this.matchConfig.onlineRole !== 'guest') return;
+    if (this.demoMode) return;
+
+    const prevPhase = this.phase;
+    this.phase = snap.phase;
+    this.round = snap.round;
+    this.timer = snap.timer;
+    this.playerRounds = snap.playerRounds;
+    this.enemyRounds = snap.enemyRounds;
+    this.bannerText = snap.bannerText;
+    this.bannerSubtext = snap.bannerSubtext;
+    this.applyFighterSnapshot(this.player, snap.player);
+    this.applyFighterSnapshot(this.enemy, snap.enemy);
+    this.projectiles = snap.projectiles.map((p) => ({ ...p }));
+    this.summary = snap.summary;
+
+    if (prevPhase !== snap.phase) {
+      if (snap.phase === 'round_end' || (snap.phase === 'intro' && snap.round > 1)) {
+        soundEngine.playGong();
+      } else if (snap.phase === 'match_end' && snap.summary) {
+        if (snap.summary.winnerSide === 'enemy') soundEngine.playVictory();
+        else soundEngine.playDefeat();
+      }
+    }
+    this.emitHud();
+  }
+
   public getArenaId(): ArenaId {
     return this.matchConfig.arenaId;
   }
@@ -613,7 +793,8 @@ export class ShadowCombatEngine {
         ? Math.min(1, this.player.hp / this.player.maxHp + 0.35 + secondWindBonus)
         : 1;
 
-    this.player = this.createFighter('player', pCfg, -210, 1, 1, 1, true);
+    const isPvp = this.matchConfig.mode === 'local_mp' || this.matchConfig.mode === 'online_mp';
+    this.player = this.createFighter('player', pCfg, -210, 1, 1, 1, !isPvp);
     this.player.hp = Math.max(25, Math.round(this.player.maxHp * carryHpRatio));
     this.player.displayHp = this.player.hp;
 
@@ -626,13 +807,14 @@ export class ShadowCombatEngine {
       eCfg,
       210,
       -1,
-      this.matchConfig.enemyHpScale,
-      this.matchConfig.enemyPowerScale,
+      isPvp ? 1 : this.matchConfig.enemyHpScale,
+      isPvp ? 1 : this.matchConfig.enemyPowerScale,
       false
     );
     this.enemy.aiDifficulty =
       this.matchConfig.mode === 'training' ? this.trainingDifficulty : this.matchConfig.difficulty;
-    this.enemy.isBossFighter = this.matchConfig.difficulty === 'boss' || this.matchConfig.mode === 'boss';
+    this.enemy.isBossFighter =
+      !isPvp && (this.matchConfig.difficulty === 'boss' || this.matchConfig.mode === 'boss');
     this.enemy.bossPhase = 1;
     this.enemy.aiAggression = this.matchConfig.enemyAggressionOverride ?? AI_PERSONALITIES[eCfg.id].aggression;
     if (this.enemy.isBossFighter) {
@@ -679,6 +861,16 @@ export class ShadowCombatEngine {
         this.bannerText = tRound ? tRound.label : `Round ${this.round}`;
         this.bannerSubtext = `Round ${this.round} · ${this.matchConfig.enemyNameOverride ?? eCfg.name}`;
         soundEngine.playGong();
+      } else if (isPvp) {
+        const p1Label = this.matchConfig.playerNameOverride ?? pCfg.name;
+        const p2Label = this.matchConfig.enemyNameOverride ?? eCfg.name;
+        this.bannerText = `Round ${this.round}`;
+        this.bannerSubtext = this.matchConfig.friendlyMatch
+          ? `Friendly · ${p1Label} vs ${p2Label}`
+          : this.matchConfig.mode === 'local_mp'
+          ? `Local 1v1 · ${p1Label} vs ${p2Label}`
+          : `Online 1v1 · ${p1Label} vs ${p2Label}`;
+        soundEngine.playGong();
       } else {
         this.bannerText = `Round ${this.round}`;
         this.bannerSubtext = this.enemy.isBossFighter ? (this.matchConfig.enemyNameOverride ?? eCfg.name) : 'Prepare Your Blade';
@@ -724,6 +916,11 @@ export class ShadowCombatEngine {
           specialName: weaponItem.specialName,
           accentColor: weaponItem.accentColor,
           secondaryGlow: weaponItem.secondaryGlow,
+        }
+      : side === 'player' && !this.demoMode && this.matchConfig.playerNameOverride
+      ? {
+          ...config,
+          name: this.matchConfig.playerNameOverride,
         }
       : side === 'enemy' && !this.demoMode
       ? {
@@ -1006,100 +1203,169 @@ export class ShadowCombatEngine {
   };
 
   private stepSimulation(dt: number): void {
-    // Phase timers
-    if (!this.demoMode) {
-      if (this.phase === 'intro') {
-        this.phaseTimer -= dt;
-        if (this.phaseTimer < 0.55 && this.bannerText !== 'Fight!') {
-          this.bannerText = 'Fight!';
-          this.bannerSubtext = '';
-          this.emitHud();
-        }
-        if (this.phaseTimer <= 0) {
-          this.phase = 'fight';
-          this.bannerText = '';
-          this.bannerSubtext = '';
-          this.emitHud();
-        }
-      } else if (this.phase === 'round_end') {
-        this.phaseTimer -= dt;
-        if (this.phaseTimer <= 0) {
-          this.advanceAfterRound();
-        }
-      }
-    }
+    const isOnlineGuest =
+      !this.demoMode &&
+      this.matchConfig.mode === 'online_mp' &&
+      this.matchConfig.onlineRole === 'guest';
+    const isOnlineHost =
+      !this.demoMode &&
+      this.matchConfig.mode === 'online_mp' &&
+      this.matchConfig.onlineRole === 'host';
 
-    const canControl = this.phase === 'fight';
-
-    if (canControl) {
-      // Round timer (not in training)
-      if (!this.demoMode && this.matchConfig.mode !== 'training') {
-        this.timer = Math.max(0, this.timer - dt);
-        if (this.timer <= 0) {
-          this.resolveTimeOut();
-        }
-      }
-
-      const pInput = this.demoMode
-        ? computeIntelligentAiInput(this.player, this.enemy, {
-            dt,
-            projectiles: this.projectiles,
-          })
-        : this.getCombinedPlayerInput();
-      const eInput = computeIntelligentAiInput(this.enemy, this.player, {
-        dt,
-        projectiles: this.projectiles,
-        isTraining: !this.demoMode && this.matchConfig.mode === 'training',
-        trainingBehavior: this.trainingBehavior,
-      });
-
-      this.updateFighter(this.player, this.enemy, pInput, dt);
-      this.updateFighter(this.enemy, this.player, eInput, dt);
-      this.syncCharacterControllers();
-
-      // Keep fighters facing each other when not locked in mid-attack
-      this.updateFacing(this.player, this.enemy);
-      this.updateFacing(this.enemy, this.player);
-
-      // Resolve overlapping pushboxes so they feel solid
-      this.resolvePushboxes();
-
-      // Check melee hits
-      this.checkAttackHit(this.player, this.enemy);
-      this.checkAttackHit(this.enemy, this.player);
-
-      // Special triggers (projectiles / dashes / pillars)
-      this.processSpecialTriggers(this.player, this.enemy);
-      this.processSpecialTriggers(this.enemy, this.player);
-
-      // Update projectiles & check collision
-      this.updateProjectiles(dt);
-
-      // Infinite modes / Demo keep fighters alive
-      if (this.demoMode) {
-        if (this.player.hp < this.player.maxHp * 0.25) this.player.hp = this.player.maxHp;
-        if (this.enemy.hp < this.enemy.maxHp * 0.25) this.enemy.hp = this.enemy.maxHp;
-      } else if (this.matchConfig.mode === 'training') {
-        if (this.trainingInfiniteHp) {
-          this.player.hp = this.player.maxHp;
-          this.enemy.hp = this.enemy.maxHp;
-        } else {
-          if (this.player.hp <= 0) this.player.hp = this.player.maxHp;
-          if (this.enemy.hp <= 0) this.enemy.hp = this.enemy.maxHp;
-        }
-        if (this.trainingInfiniteEnergy) {
-          this.player.energy = this.player.maxEnergy;
+    // Online guest streams its own inputs to host & renders host-authoritative snapshots
+    if (isOnlineGuest) {
+      if (this.phase === 'fight') {
+        const localInput = this.getCombinedPlayerInput();
+        const inputKey = `${+localInput.left}${+localInput.right}${+localInput.up}${+localInput.down}${+localInput.light}${+localInput.heavy}${+localInput.kick}${+localInput.heavyKick}${+localInput.special}${+localInput.block}${localInput.runDir}`;
+        const hasEdge =
+          localInput.lightPressed ||
+          localInput.heavyPressed ||
+          localInput.kickPressed ||
+          localInput.heavyKickPressed ||
+          localInput.specialPressed ||
+          localInput.jumpPressed;
+        this.netSendTimer += dt;
+        if (hasEdge || inputKey !== this.lastSentInputKey || this.netSendTimer >= 0.033) {
+          this.lastSentInputKey = inputKey;
+          this.netSendTimer = 0;
+          this.netSeq += 1;
+          this.onNetInputSend?.({
+            type: 'input',
+            seq: this.netSeq,
+            t: this.globalTime,
+            ...localInput,
+          });
         }
       } else {
-        // Real match KO check!
-        if (this.enemy.hp <= 0 || this.player.hp <= 0) {
-          this.resolveRoundKo();
+        this.inputManager.getCombinedInput(this.globalTime);
+      }
+      this.syncCharacterControllers();
+    } else {
+      // Phase timers
+      if (!this.demoMode) {
+        if (this.phase === 'intro') {
+          this.phaseTimer -= dt;
+          if (this.phaseTimer < 0.55 && this.bannerText !== 'Fight!') {
+            this.bannerText = 'Fight!';
+            this.bannerSubtext = '';
+            this.emitHud();
+          }
+          if (this.phaseTimer <= 0) {
+            this.phase = 'fight';
+            this.bannerText = '';
+            this.bannerSubtext = '';
+            this.emitHud();
+          }
+        } else if (this.phase === 'round_end') {
+          this.phaseTimer -= dt;
+          if (this.phaseTimer <= 0) {
+            this.advanceAfterRound();
+          }
         }
       }
-    } else {
-      // Idle/post-round settling physics
-      this.settleFighterPhysics(this.player, dt);
-      this.settleFighterPhysics(this.enemy, dt);
+
+      const canControl = this.phase === 'fight';
+
+      if (canControl) {
+        // Round timer (not in training)
+        if (!this.demoMode && this.matchConfig.mode !== 'training') {
+          this.timer = Math.max(0, this.timer - dt);
+          if (this.timer <= 0) {
+            this.resolveTimeOut();
+          }
+        }
+
+        const pInput = this.demoMode
+          ? computeIntelligentAiInput(this.player, this.enemy, {
+              dt,
+              projectiles: this.projectiles,
+            })
+          : this.getCombinedPlayerInput();
+        const eInput =
+          !this.demoMode && this.matchConfig.mode === 'local_mp'
+            ? this.inputManager.getCombinedP2Input(this.globalTime)
+            : isOnlineHost
+            ? this.consumeRemoteInput()
+            : computeIntelligentAiInput(this.enemy, this.player, {
+                dt,
+                projectiles: this.projectiles,
+                isTraining: !this.demoMode && this.matchConfig.mode === 'training',
+                trainingBehavior: this.trainingBehavior,
+              });
+
+        this.updateFighter(this.player, this.enemy, pInput, dt);
+        this.updateFighter(this.enemy, this.player, eInput, dt);
+        this.syncCharacterControllers();
+
+        // Keep fighters facing each other when not locked in mid-attack
+        this.updateFacing(this.player, this.enemy);
+        this.updateFacing(this.enemy, this.player);
+
+        // Resolve overlapping pushboxes so they feel solid
+        this.resolvePushboxes();
+
+        // Check melee hits
+        this.checkAttackHit(this.player, this.enemy);
+        this.checkAttackHit(this.enemy, this.player);
+
+        // Special triggers (projectiles / dashes / pillars)
+        this.processSpecialTriggers(this.player, this.enemy);
+        this.processSpecialTriggers(this.enemy, this.player);
+
+        // Update projectiles & check collision
+        this.updateProjectiles(dt);
+
+        // Infinite modes / Demo keep fighters alive
+        if (this.demoMode) {
+          if (this.player.hp < this.player.maxHp * 0.25) this.player.hp = this.player.maxHp;
+          if (this.enemy.hp < this.enemy.maxHp * 0.25) this.enemy.hp = this.enemy.maxHp;
+        } else if (this.matchConfig.mode === 'training') {
+          if (this.trainingInfiniteHp) {
+            this.player.hp = this.player.maxHp;
+            this.enemy.hp = this.enemy.maxHp;
+          } else {
+            if (this.player.hp <= 0) this.player.hp = this.player.maxHp;
+            if (this.enemy.hp <= 0) this.enemy.hp = this.enemy.maxHp;
+          }
+          if (this.trainingInfiniteEnergy) {
+            this.player.energy = this.player.maxEnergy;
+          }
+        } else {
+          // Real match KO check!
+          if (this.enemy.hp <= 0 || this.player.hp <= 0) {
+            this.resolveRoundKo();
+          }
+        }
+      } else {
+        // Idle/post-round settling physics
+        this.settleFighterPhysics(this.player, dt);
+        this.settleFighterPhysics(this.enemy, dt);
+      }
+
+      // Authoritative host broadcasts throttled snapshot (~30Hz) over WebRTC DataChannel
+      if (isOnlineHost) {
+        this.netSendTimer += dt;
+        if (this.netSendTimer >= 0.033) {
+          this.netSendTimer = 0;
+          this.netSeq += 1;
+          this.onNetSnapshotSend?.({
+            type: 'snapshot',
+            seq: this.netSeq,
+            t: this.globalTime,
+            phase: this.phase,
+            round: this.round,
+            timer: this.timer,
+            playerRounds: this.playerRounds,
+            enemyRounds: this.enemyRounds,
+            bannerText: this.bannerText,
+            bannerSubtext: this.bannerSubtext,
+            player: this.serializeFighter(this.player),
+            enemy: this.serializeFighter(this.enemy),
+            projectiles: this.projectiles.map((p) => ({ ...p })),
+            summary: this.summary,
+          });
+        }
+      }
     }
 
     // Trailing ghost health bars, trails, cloth, particles, callouts
@@ -2156,12 +2422,16 @@ export class ShadowCombatEngine {
       xpEarned = Math.max(30, (wavesCleared ?? 0) * 65 + 25 + totalParries * 8);
     }
 
+    const isMultiplayer =
+      this.matchConfig.mode === 'local_mp' || this.matchConfig.mode === 'online_mp';
+    const winnerSide: 'player' | 'enemy' = won ? 'player' : 'enemy';
+
     this.summary = {
       won,
       mode: this.matchConfig.mode,
-      coinsEarned,
-      bonusCoins: isArena ? totalParries * 15 + totalMaxCombo * 8 : bonusCoins,
-      xpEarned,
+      coinsEarned: isMultiplayer ? 0 : coinsEarned,
+      bonusCoins: isMultiplayer ? 0 : isArena ? totalParries * 15 + totalMaxCombo * 8 : bonusCoins,
+      xpEarned: isMultiplayer ? 0 : xpEarned,
       roundsWon: this.playerRounds,
       roundsLost: this.enemyRounds,
       maxCombo: totalMaxCombo,
@@ -2178,14 +2448,42 @@ export class ShadowCombatEngine {
       tournamentChampion,
       newlyUnlockedFighters,
       newlyUnlockedArenas,
+      playerName: this.matchConfig.playerNameOverride ?? this.player.config.name,
       enemyName: this.matchConfig.enemyNameOverride ?? this.enemy.config.name,
+      winnerSide,
+      isMultiplayer,
+      friendlyMatch: this.matchConfig.friendlyMatch,
       arenaId: this.matchConfig.arenaId,
-      hasNextLevel,
+      hasNextLevel: isMultiplayer ? false : hasNextLevel,
       nextChapter,
       nextBossId,
     };
 
-    this.onMatchComplete(this.summary);
+    // Broadcast final match_end snapshot immediately so guest sees the result without delay
+    if (this.matchConfig.mode === 'online_mp' && this.matchConfig.onlineRole === 'host') {
+      this.netSeq += 1;
+      this.onNetSnapshotSend?.({
+        type: 'snapshot',
+        seq: this.netSeq,
+        t: this.globalTime,
+        phase: this.phase,
+        round: this.round,
+        timer: this.timer,
+        playerRounds: this.playerRounds,
+        enemyRounds: this.enemyRounds,
+        bannerText: this.bannerText,
+        bannerSubtext: this.bannerSubtext,
+        player: this.serializeFighter(this.player),
+        enemy: this.serializeFighter(this.enemy),
+        projectiles: this.projectiles.map((p) => ({ ...p })),
+        summary: this.summary,
+      });
+    }
+
+    // Never allow local/online multiplayer matches to mutate single-player saved progress
+    if (!isMultiplayer) {
+      this.onMatchComplete(this.summary);
+    }
     this.emitHud();
   }
 
@@ -2581,6 +2879,13 @@ export class ShadowCombatEngine {
       isBossFight: this.enemy.isBossFighter,
       chapterNumber: this.matchConfig.chapterNumber,
       tournamentRound: this.matchConfig.tournamentRound,
+      isLocalMp: this.matchConfig.mode === 'local_mp',
+      isOnlineMp: this.matchConfig.mode === 'online_mp',
+      onlineRole: this.matchConfig.onlineRole,
+      onlineConnectionPhase: this.onlineConnectionPhase,
+      onlinePingMs: this.onlinePingMs,
+      onlineRoomId: this.matchConfig.onlineRoomId,
+      friendlyMatch: this.matchConfig.friendlyMatch,
       summary: this.summary,
     });
   }

@@ -5,22 +5,26 @@ import { HudSnapshot } from '../game/types';
 interface FightOverlayProps {
   hud: HudSnapshot;
   touchMode: 'auto' | 'on' | 'off';
+  rematchWaiting?: boolean;
   onCycleTouchMode: () => void;
   onOpenSettings: () => void;
   onResume: () => void;
   onRestart: () => void;
   onNextLevel: () => void;
+  onReturnLobby?: () => void;
   onQuitMenu: () => void;
 }
 
 export function FightOverlay({
   hud,
   touchMode,
+  rematchWaiting = false,
   onCycleTouchMode,
   onOpenSettings,
   onResume,
   onRestart,
   onNextLevel,
+  onReturnLobby,
   onQuitMenu,
 }: FightOverlayProps) {
   // Dramatic Boss Entrance Cinema Letterbox Sequence
@@ -157,6 +161,16 @@ export function FightOverlay({
   // Victory / Defeat Match End Screen with Full-Bleed Key Art Splash
   if (hud.phase === 'match_end' && hud.summary) {
     const s = hud.summary;
+    const isPvp = Boolean(s.isMultiplayer || s.mode === 'local_mp' || s.mode === 'online_mp');
+    const localPlayerWon =
+      s.mode === 'online_mp' && hud.onlineRole === 'guest'
+        ? s.winnerSide === 'enemy'
+        : s.won;
+    const winnerLabel =
+      s.winnerSide === 'enemy'
+        ? s.enemyName
+        : s.playerName ?? hud.playerName;
+
     const totalCoins = s.coinsEarned + s.bonusCoins;
     const isArena = s.mode === 'survival';
     const storyChapter =
@@ -165,7 +179,7 @@ export function FightOverlay({
         : undefined;
     const isChapterComplete = Boolean(s.won && storyChapter);
 
-    const splashArt = s.won
+    const splashArt = localPlayerWon
       ? s.mode === 'boss'
         ? KEY_ART.dragonBoss
         : KEY_ART.victory
@@ -194,7 +208,9 @@ export function FightOverlay({
           <div className="relative z-10 p-6 sm:p-7">
             <div className="text-center">
               <p className="text-xs font-semibold tracking-[0.22em] text-[#d4a24c] uppercase">
-                {isArena
+                {isPvp
+                  ? `${s.friendlyMatch ? 'Friendly Match' : s.mode === 'online_mp' ? 'Online 1v1' : 'Local 1v1'} · ${s.roundsWon} – ${s.roundsLost}`
+                  : isArena
                   ? `Shadow Arena · Wave ${s.waveReached}`
                   : s.mode === 'tournament'
                   ? `Shadow Tournament · Round ${hud.tournamentRound ?? 1}/3`
@@ -204,12 +220,18 @@ export function FightOverlay({
               </p>
               <h2
                 className={`mt-1 font-display text-4xl sm:text-5xl font-extrabold tracking-wider uppercase ${
-                  s.won
+                  localPlayerWon
                     ? 'text-[#f2cf84] drop-shadow-[0_4px_24px_rgba(242,207,132,0.45)]'
                     : 'text-[#ff6e5e] drop-shadow-[0_4px_24px_rgba(224,62,54,0.5)]'
                 }`}
               >
-                {isArena
+                {s.mode === 'local_mp'
+                  ? `${winnerLabel} Wins`
+                  : s.mode === 'online_mp'
+                  ? localPlayerWon
+                    ? 'Victory'
+                    : 'Defeat'
+                  : isArena
                   ? 'Arena Ended'
                   : s.mode === 'tournament' && s.tournamentChampion
                   ? 'Champion!'
@@ -222,7 +244,9 @@ export function FightOverlay({
                   : 'Defeat'}
               </h2>
               <p className="mt-1 text-sm text-[#e6dfd2]/85">
-                {isArena
+                {isPvp
+                  ? `${s.playerName ?? hud.playerName} vs ${s.enemyName} · Best of 3`
+                  : isArena
                   ? `Fallen on Wave ${s.waveReached} against ${s.enemyName}`
                   : s.won
                   ? `Defeated ${s.enemyName}`
@@ -251,56 +275,79 @@ export function FightOverlay({
               </div>
             )}
 
-            <div className={`mt-5 grid gap-3 border-y border-white/12 py-4 text-center tabular-nums ${isArena ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2 sm:grid-cols-4'}`}>
-              {isArena && (
-                <>
-                  <div>
-                    <div className="text-xs text-[#e6dfd2]/55">Waves Cleared</div>
-                    <div className="mt-0.5 font-display text-xl font-bold text-[#f2cf84]">
-                      {s.wavesCleared ?? 0}
+            {!isPvp ? (
+              <div className={`mt-5 grid gap-3 border-y border-white/12 py-4 text-center tabular-nums ${isArena ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2 sm:grid-cols-4'}`}>
+                {isArena && (
+                  <>
+                    <div>
+                      <div className="text-xs text-[#e6dfd2]/55">Waves Cleared</div>
+                      <div className="mt-0.5 font-display text-xl font-bold text-[#f2cf84]">
+                        {s.wavesCleared ?? 0}
+                      </div>
                     </div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-[#e6dfd2]/55">Arena Score</div>
-                    <div className="mt-0.5 font-display text-xl font-bold text-[#f7f2e8]">
-                      {s.arenaScore ?? 0}
+                    <div>
+                      <div className="text-xs text-[#e6dfd2]/55">Arena Score</div>
+                      <div className="mt-0.5 font-display text-xl font-bold text-[#f7f2e8]">
+                        {s.arenaScore ?? 0}
+                      </div>
                     </div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-[#e6dfd2]/55">Damage Dealt</div>
-                    <div className="mt-0.5 font-display text-xl font-bold text-[#ff7b6b]">
-                      {s.damageDealt}
+                    <div>
+                      <div className="text-xs text-[#e6dfd2]/55">Damage Dealt</div>
+                      <div className="mt-0.5 font-display text-xl font-bold text-[#ff7b6b]">
+                        {s.damageDealt}
+                      </div>
                     </div>
+                  </>
+                )}
+                <div>
+                  <div className="text-xs text-[#e6dfd2]/55">Coins Earned</div>
+                  <div className="mt-0.5 inline-flex items-center gap-1 font-display text-xl font-bold text-[#f2cf84]">
+                    <Coins className="w-4 h-4" />+{totalCoins}
                   </div>
-                </>
-              )}
-              <div>
-                <div className="text-xs text-[#e6dfd2]/55">Coins Earned</div>
-                <div className="mt-0.5 inline-flex items-center gap-1 font-display text-xl font-bold text-[#f2cf84]">
-                  <Coins className="w-4 h-4" />+{totalCoins}
+                </div>
+                <div>
+                  <div className="text-xs text-[#e6dfd2]/55">XP Earned</div>
+                  <div className="mt-0.5 font-display text-xl font-bold text-[#7ce6ff]">
+                    +{s.xpEarned ?? 0}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-[#e6dfd2]/55">Max Combo</div>
+                  <div className="mt-0.5 font-display text-xl font-bold text-[#f7f2e8]">
+                    {s.maxCombo}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-[#e6dfd2]/55">Parries</div>
+                  <div className="mt-0.5 font-display text-xl font-bold text-[#5ec9a8]">
+                    {s.parries}
+                  </div>
                 </div>
               </div>
-              <div>
-                <div className="text-xs text-[#e6dfd2]/55">XP Earned</div>
-                <div className="mt-0.5 font-display text-xl font-bold text-[#7ce6ff]">
-                  +{s.xpEarned ?? 0}
+            ) : (
+              <div className="mt-5 grid grid-cols-3 gap-3 border-y border-white/12 py-4 text-center tabular-nums">
+                <div>
+                  <div className="text-xs text-[#e6dfd2]/55">Score</div>
+                  <div className="mt-0.5 font-display text-xl font-bold text-[#f2cf84]">
+                    {s.roundsWon} – {s.roundsLost}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-[#e6dfd2]/55">Best Combo</div>
+                  <div className="mt-0.5 font-display text-xl font-bold text-[#7ce6ff]">
+                    {s.maxCombo}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs text-[#e6dfd2]/55">Parries</div>
+                  <div className="mt-0.5 font-display text-xl font-bold text-[#5ec9a8]">
+                    {s.parries}
+                  </div>
                 </div>
               </div>
-              <div>
-                <div className="text-xs text-[#e6dfd2]/55">Max Combo</div>
-                <div className="mt-0.5 font-display text-xl font-bold text-[#f7f2e8]">
-                  {s.maxCombo}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-[#e6dfd2]/55">Parries</div>
-                <div className="mt-0.5 font-display text-xl font-bold text-[#5ec9a8]">
-                  {s.parries}
-                </div>
-              </div>
-            </div>
+            )}
 
-            {(s.newlyUnlockedFighters.length > 0 || s.newlyUnlockedArenas.length > 0) && (
+            {!isPvp && (s.newlyUnlockedFighters.length > 0 || s.newlyUnlockedArenas.length > 0) && (
               <div className="mt-4 rounded-md border border-[#5ec9a8]/35 bg-[#5ec9a8]/12 px-4 py-3 text-xs text-[#d6fff0]">
                 <div className="font-semibold text-[#5ec9a8]">New Unlocks</div>
                 <ul className="mt-1 space-y-0.5">
@@ -315,7 +362,7 @@ export function FightOverlay({
             )}
 
             <div className="mt-6 flex flex-col sm:flex-row gap-2.5">
-              {s.won && s.hasNextLevel && (
+              {!isPvp && s.won && s.hasNextLevel && (
                 <button
                   type="button"
                   onClick={onNextLevel}
@@ -331,16 +378,32 @@ export function FightOverlay({
               )}
               <button
                 type="button"
+                disabled={rematchWaiting}
                 onClick={onRestart}
-                className={`flex-1 inline-flex items-center justify-center gap-2 rounded px-5 py-3 text-sm font-bold transition-colors whitespace-nowrap ${
-                  s.won && s.hasNextLevel
+                className={`flex-1 inline-flex items-center justify-center gap-2 rounded px-5 py-3 text-sm font-bold transition-colors whitespace-nowrap disabled:opacity-60 ${
+                  !isPvp && s.won && s.hasNextLevel
                     ? 'border border-white/20 bg-white/5 text-[#f3eee3] hover:bg-white/10'
                     : 'btn-gold-sheen bg-[#d4a24c] text-[#0a090c] hover:bg-[#f2cf84]'
                 }`}
               >
                 <RotateCcw className="w-4 h-4" />
-                {isArena ? 'Restart Arena' : 'Restart'}
+                {isPvp
+                  ? rematchWaiting
+                    ? 'Waiting for Opponent...'
+                    : 'Rematch'
+                  : isArena
+                  ? 'Restart Arena'
+                  : 'Restart'}
               </button>
+              {isPvp && onReturnLobby && s.mode === 'online_mp' && (
+                <button
+                  type="button"
+                  onClick={onReturnLobby}
+                  className="flex-1 inline-flex items-center justify-center gap-2 rounded border border-[#7ce6ff]/40 bg-[#102430]/80 px-5 py-3 text-sm font-semibold text-[#9deaff] hover:bg-[#173546] transition-colors whitespace-nowrap"
+                >
+                  Lobby
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onQuitMenu}

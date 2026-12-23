@@ -1,0 +1,77 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "rooms": {
+      "$roomId": {
+        ".read": "$roomId.matches(/^[A-HJ-NP-Z2-9]{6}$/)",
+        ".write": "$roomId.matches(/^[A-HJ-NP-Z2-9]{6}$/)",
+        ".validate": "newData.hasChildren(['roomId', 'status', 'matchType', 'arenaId', 'host', 'createdAt', 'updatedAt']) && newData.child('roomId').val() === $roomId",
+        "roomId": {
+          ".validate": "newData.isString() && newData.val() === $roomId"
+        },
+        "status": {
+          ".validate": "newData.isString() && (newData.val() === 'lobby' || newData.val() === 'playing' || newData.val() === 'closed')"
+        },
+        "matchType": {
+          ".validate": "newData.isString() && (newData.val() === 'online_1v1' || newData.val() === 'friendly')"
+        },
+        "arenaId": {
+          ".validate": "newData.isString() && newData.val().length >= 3 && newData.val().length <= 40"
+        },
+        "createdAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "updatedAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "rematchHost": {
+          ".validate": "newData.isBoolean()"
+        },
+        "rematchGuest": {
+          ".validate": "newData.isBoolean()"
+        },
+        "host": {
+          ".validate": "newData.hasChildren(['id', 'name', 'fighterId', 'ready', 'connected', 'lastSeen'])",
+          "id": { ".validate": "newData.isString() && newData.val().length >= 8 && newData.val().length <= 64" },
+          "name": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 20" },
+          "fighterId": { ".validate": "newData.isString() && newData.val().length >= 3 && newData.val().length <= 24" },
+          "ready": { ".validate": "newData.isBoolean()" },
+          "connected": { ".validate": "newData.isBoolean()" },
+          "lastSeen": { ".validate": "newData.isNumber()" }
+        },
+        "guest": {
+          ".validate": "newData.val() === null || newData.hasChildren(['id', 'name', 'fighterId', 'ready', 'connected', 'lastSeen'])",
+          "id": { ".validate": "newData.isString() && newData.val().length >= 8 && newData.val().length <= 64" },
+          "name": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 20" },
+          "fighterId": { ".validate": "newData.isString() && newData.val().length >= 3 && newData.val().length <= 24" },
+          "ready": { ".validate": "newData.isBoolean()" },
+          "connected": { ".validate": "newData.isBoolean()" },
+          "lastSeen": { ".validate": "newData.isNumber()" }
+        },
+        "webrtc": {
+          ".read": "$roomId.matches(/^[A-HJ-NP-Z2-9]{6}$/)",
+          ".write": "$roomId.matches(/^[A-HJ-NP-Z2-9]{6}$/)",
+          "offer": {
+            ".validate": "newData.hasChildren(['type', 'sdp']) && newData.child('type').val() === 'offer' && newData.child('sdp').isString() && newData.child('sdp').val().length < 20000"
+          },
+          "answer": {
+            ".validate": "newData.hasChildren(['type', 'sdp']) && newData.child('type').val() === 'answer' && newData.child('sdp').isString() && newData.child('sdp').val().length < 20000"
+          },
+          "candidates": {
+            "host": {
+              "$cid": {
+                ".validate": "newData.hasChildren(['candidate']) && newData.child('candidate').isString() && newData.child('candidate').val().length < 2000"
+              }
+            },
+            "guest": {
+              "$cid": {
+                ".validate": "newData.hasChildren(['candidate']) && newData.child('candidate').isString() && newData.child('candidate').val().length < 2000"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

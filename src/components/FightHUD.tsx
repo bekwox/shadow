@@ -136,14 +136,16 @@ export function FightHUD({
             {hud.mode === 'training' ? '∞' : hud.timer}
           </div>
           <div className="mt-1 pointer-events-auto flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={onTogglePause}
-              aria-label="Pause game"
-              className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full border-2 border-[#d4a24c]/80 bg-gradient-to-b from-[#2b262d] to-[#0e0c12] text-[#f3eee3] shadow-[0_4px_14px_rgba(0,0,0,0.8)] hover:border-[#f2cf84] hover:text-[#f2cf84] transition-colors"
-            >
-              <Pause className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-current" />
-            </button>
+            {!hud.isOnlineMp && (
+              <button
+                type="button"
+                onClick={onTogglePause}
+                aria-label="Pause game"
+                className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full border-2 border-[#d4a24c]/80 bg-gradient-to-b from-[#2b262d] to-[#0e0c12] text-[#f3eee3] shadow-[0_4px_14px_rgba(0,0,0,0.8)] hover:border-[#f2cf84] hover:text-[#f2cf84] transition-colors"
+              >
+                <Pause className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-current" />
+              </button>
+            )}
             <button
               type="button"
               onClick={onToggleMute}
@@ -160,8 +162,34 @@ export function FightHUD({
               ? 'Training'
               : hud.mode === 'tournament'
               ? `Round ${hud.tournamentRound ?? 1}/3`
+              : hud.isOnlineMp
+              ? `${hud.friendlyMatch ? 'Friendly' : 'Online 1v1'} · Rd ${hud.round}`
+              : hud.isLocalMp
+              ? `${hud.friendlyMatch ? 'Friendly' : 'Local 1v1'} · Rd ${hud.round}`
               : `Round ${hud.round}`}
           </div>
+          {hud.isOnlineMp && (
+            <div className="mt-0.5 flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-[#7ae6cb] drop-shadow-[0_1px_4px_rgba(0,0,0,0.98)]">
+              <span
+                className={`inline-block h-1.5 w-1.5 rounded-full ${
+                  hud.onlineConnectionPhase === 'connected'
+                    ? 'bg-[#7ae6cb]'
+                    : hud.onlineConnectionPhase === 'reconnecting'
+                    ? 'bg-[#f2cf84] animate-pulse'
+                    : 'bg-[#ff6e5e]'
+                }`}
+              />
+              <span>
+                {hud.onlineConnectionPhase === 'connected'
+                  ? hud.onlinePingMs !== null && hud.onlinePingMs !== undefined
+                    ? `${hud.onlinePingMs} ms`
+                    : 'P2P Live'
+                  : hud.onlineConnectionPhase === 'reconnecting'
+                  ? 'Reconnecting'
+                  : hud.onlineConnectionPhase ?? 'Offline'}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Enemy Crimson Beveled Bars + Forged-Gold Octagonal Portrait */}
@@ -253,6 +281,8 @@ export function FightHUD({
                     : hud.bossPhase === 2
                     ? 'Phase II'
                     : 'Boss'
+                  : hud.isLocalMp || hud.isOnlineMp
+                  ? 'Player 2'
                   : hud.aiDifficultyLabel}
               </span>
             </div>
@@ -345,23 +375,33 @@ export function FightHUD({
 
       {/* Subtle Unboxed Desktop Keybind Strip */}
       <div className="hidden lg:flex fixed bottom-3 left-1/2 -translate-x-1/2 items-center gap-3 text-[10px] tracking-[0.12em] uppercase text-[#f3eee3]/55 drop-shadow-[0_1px_4px_rgba(0,0,0,0.98)] whitespace-nowrap">
-        <span>A/D Move</span>
-        <span>·</span>
-        <span>W Jump</span>
-        <span>·</span>
-        <span>S Crouch</span>
-        <span>·</span>
-        <span>J Punch</span>
-        <span>·</span>
-        <span>K Heavy</span>
-        <span>·</span>
-        <span>U Kick</span>
-        <span>·</span>
-        <span>I Hvy Kick</span>
-        <span>·</span>
-        <span>L Special</span>
-        <span>·</span>
-        <span>Space Block</span>
+        {hud.isLocalMp ? (
+          <>
+            <span className="text-[#7ce6ff]/80">P1: A/D Move · W Jump · S Crouch · J Light · K Heavy · L Special · Space Block</span>
+            <span>|</span>
+            <span className="text-[#ff8b78]/85">P2: Arrows · Num 1 Light · Num 2 Heavy · Num 3 Special · Num 0 Block</span>
+          </>
+        ) : (
+          <>
+            <span>A/D Move</span>
+            <span>·</span>
+            <span>W Jump</span>
+            <span>·</span>
+            <span>S Crouch</span>
+            <span>·</span>
+            <span>J Punch</span>
+            <span>·</span>
+            <span>K Heavy</span>
+            <span>·</span>
+            <span>U Kick</span>
+            <span>·</span>
+            <span>I Hvy Kick</span>
+            <span>·</span>
+            <span>L Special</span>
+            <span>·</span>
+            <span>Space Block</span>
+          </>
+        )}
       </div>
     </div>
   );

@@ -14,6 +14,7 @@ import {
   Swords,
   Target,
   Trophy,
+  Users,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -39,6 +40,7 @@ interface TitleScreenProps {
   onStartBoss: () => void;
   onStartSurvival: () => void;
   onStartTraining: () => void;
+  onOpenMultiplayer: () => void;
   onOpenWeapons: () => void;
   onOpenEquipment: () => void;
   onOpenShop: () => void;
@@ -75,6 +77,7 @@ export function TitleScreen({
   onStartBoss,
   onStartSurvival,
   onStartTraining,
+  onOpenMultiplayer,
   onOpenWeapons,
   onOpenEquipment,
   onOpenShop,
@@ -120,6 +123,14 @@ export function TitleScreen({
   const xpPct = Math.min(100, Math.round(((progress.xp || 0) / Math.max(1, xpNeeded)) * 100));
 
   const navItems = [
+    {
+      label: 'Multiplayer',
+      sub: 'Online / Local',
+      icon: Users,
+      accent: 'text-[#7ce6ff]',
+      onClick: onOpenMultiplayer,
+      highlight: true,
+    },
     {
       label: 'Story',
       sub: `Ch.${Math.min(5, progress.storyCompleted + 1)}/5`,
