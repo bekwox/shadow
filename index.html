@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en" style="background-color:#070609;color:#f3eee3;">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#0a090c" />
+    <title>Shadow Legends: The Last Warrior</title>
+    <meta name="description" content="A 2D silhouette martial arts fighting game with atmospheric parallax arenas, six original warriors, four game modes, upgrades, and local progression." />
+    <meta property="og:title" content="Shadow Legends: The Last Warrior" />
+    <meta property="og:description" content="A 2D silhouette martial arts fighting game with atmospheric parallax arenas, six original warriors, four game modes, upgrades, and local progression." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        var shown = false;
+        function showStartupFallback(detail) {
+          if (shown || window.__SHADOW_LEGENDS_MOUNTED__) return;
+          shown = true;
+          var root = document.getElementById('root');
+          if (!root) return;
+          var isRate = /rate|429|quota|too many/i.test(String(detail || ''));
+          var heading = isRate ? 'Preview Temporarily Busy' : 'Unable to Start Game';
+          var body = isRate
+            ? 'The preview server returned a temporary rate limit. Wait a few seconds and tap Reload — your saved progress is safe.'
+            : 'A script failed to load while starting the game. Tap Reload to try again — your saved progress is safe.';
+          root.innerHTML =
+            '<div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#070609;color:#f3eee3;padding:24px;font-family:system-ui,-apple-system,sans-serif;text-align:center;">' +
+            '<div style="max-width:420px;width:100%;padding:28px;border:1px solid rgba(212,162,76,0.4);background:rgba(18,14,22,0.96);">' +
+            '<div style="font-size:11px;letter-spacing:0.24em;color:#f2cf84;text-transform:uppercase;margin-bottom:8px;">Shadow Legends</div>' +
+            '<h1 style="font-size:22px;margin:0 0 12px;color:#faf4e8;font-family:Georgia,serif;">' + heading + '</h1>' +
+            '<p style="font-size:14px;line-height:1.5;color:rgba(232,225,213,0.85);margin:0 0 20px;">' + body + '</p>' +
+            '<button type="button" onclick="window.location.reload()" style="cursor:pointer;padding:10px 22px;border:1px solid rgba(242,207,132,0.7);background:rgba(212,162,76,0.28);color:#fff6e0;font-size:12px;font-weight:700;letter-spacing:0.16em;text-transform:uppercase;">Reload Game</button>' +
+            '</div></div>';
+        }
+        window.addEventListener('error', function (e) {
+          if (window.__SHADOW_LEGENDS_MOUNTED__) return;
+          var target = e && e.target;
+          var isScriptTag = target && target.tagName === 'SCRIPT';
+          var hasJsError = Boolean(e && e.message);
+          if (!isScriptTag && !hasJsError) return;
+          showStartupFallback((e && (e.message || (target && target.src))) || '');
+        }, true);
+        window.addEventListener('unhandledrejection', function (e) {
+          if (!window.__SHADOW_LEGENDS_MOUNTED__) {
+            showStartupFallback(e && e.reason);
+          }
+        });
+      })();
+    </script>
+  </head>
+  <body style="background-color:#070609;color:#f3eee3;margin:0;padding:0;overflow:hidden;">
+    <div id="root">
+      <div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#070609;color:#f2cf84;font-family:Georgia,serif;letter-spacing:0.22em;text-transform:uppercase;font-size:13px;">
+        Shadow Legends · Loading…
+      </div>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

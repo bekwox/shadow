@@ -1,0 +1,6 @@
+{
+  "name": "Shadow Legends: The Last Warrior",
+  "description": "A 2D silhouette martial arts fighting game with atmospheric parallax arenas, six original warriors, four game modes, upgrades, and local progression.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
