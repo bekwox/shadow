@@ -46,7 +46,17 @@ export function ModeSelectModal({
             </div>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3 sm:gap-4">
+            {kind === 'boss' && BOSS_ENCOUNTERS.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onPlayBoss(BOSS_ENCOUNTERS[0])}
+                className="inline-flex items-center gap-1.5 rounded border border-[#d4a24c]/55 bg-[#d4a24c]/18 px-3 py-1.5 text-xs font-bold text-[#f2cf84] hover:bg-[#d4a24c]/30 transition-colors whitespace-nowrap"
+              >
+                <Swords className="w-3.5 h-3.5" />
+                Start Boss Rush ({BOSS_ENCOUNTERS.length})
+              </button>
+            )}
             {kind === 'story' && onSetDifficulty && (
               <div className="flex items-center gap-1 rounded border border-white/15 bg-black/50 p-0.5 text-xs">
                 {(['easy', 'normal', 'hard'] as const).map((d) => (
@@ -226,11 +236,24 @@ export function ModeSelectModal({
                     <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0d0b10]/95 via-[#0d0b10]/80 to-[#0d0b10]/90" />
 
                     <div className="relative z-10 shrink-0">
-                      <WarriorPortrait fighterId={boss.bossId} size={82} />
+                      {boss.customPortraitUrl ? (
+                        <img
+                          src={boss.customPortraitUrl}
+                          alt={boss.name}
+                          className="h-[82px] w-[82px] rounded-md object-cover object-top border border-[#d4a24c]/55 shadow-[0_0_18px_rgba(212,162,76,0.2)]"
+                        />
+                      ) : (
+                        <WarriorPortrait fighterId={boss.bossId} size={82} />
+                      )}
                     </div>
 
                     <div className="relative z-10 flex-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-2 text-xs text-[#d4a24c]">
+                        {boss.factionLabel && (
+                          <span className="rounded border border-[#d4a24c]/45 bg-[#d4a24c]/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#f2cf84]">
+                            {boss.factionLabel}
+                          </span>
+                        )}
                         <span>{arena.name}</span>
                         <span aria-hidden="true">·</span>
                         <span className="text-[#e6dfd2]/75">{profile.label}</span>

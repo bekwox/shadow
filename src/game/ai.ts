@@ -1,6 +1,7 @@
 import {
   AiPersonalityProfile,
   DifficultyLevel,
+  EnemyPersonality,
   FighterAction,
   FighterId,
   FighterRuntime,
@@ -114,7 +115,310 @@ export const AI_PERSONALITIES: Record<FighterId, AiPersonalityProfile> = {
     comboDrive: 0.72,
     specialIdealMaxDist: 540,
   },
+  kuro: {
+    archetype: 'rushdown',
+    label: 'Shadow Assassin',
+    description: 'Explosive blink-dash bursts and lethal twin-blade follow-ups.',
+    preferredRangeMin: 72,
+    preferredRangeMax: 124,
+    aggression: 0.76,
+    blockSkill: 0.48,
+    lightWeight: 0.5,
+    heavyWeight: 0.18,
+    lowSweepWeight: 0.16,
+    jumpInWeight: 0.16,
+    retreatAfterAttack: 0.5,
+    comboDrive: 0.8,
+    specialIdealMaxDist: 310,
+  },
+  renji: {
+    archetype: 'duelist',
+    label: 'Flash Duelist',
+    description: 'Lightning quick pokes, feints, and surgical whiff punishes.',
+    preferredRangeMin: 86,
+    preferredRangeMax: 142,
+    aggression: 0.66,
+    blockSkill: 0.56,
+    lightWeight: 0.48,
+    heavyWeight: 0.2,
+    lowSweepWeight: 0.16,
+    jumpInWeight: 0.16,
+    retreatAfterAttack: 0.48,
+    comboDrive: 0.7,
+    specialIdealMaxDist: 420,
+  },
+  akane: {
+    archetype: 'rushdown',
+    label: 'Chakram Acrobat',
+    description: 'Circular aerial pressure with rapid mid-range chakram strings.',
+    preferredRangeMin: 90,
+    preferredRangeMax: 150,
+    aggression: 0.7,
+    blockSkill: 0.5,
+    lightWeight: 0.44,
+    heavyWeight: 0.2,
+    lowSweepWeight: 0.16,
+    jumpInWeight: 0.2,
+    retreatAfterAttack: 0.44,
+    comboDrive: 0.72,
+    specialIdealMaxDist: 460,
+  },
+  valerius: {
+    archetype: 'zoner',
+    label: 'Crimson Harvester',
+    description: 'Sweeping scythe control paired with guard-shattering crescent waves.',
+    preferredRangeMin: 128,
+    preferredRangeMax: 200,
+    aggression: 0.56,
+    blockSkill: 0.58,
+    lightWeight: 0.28,
+    heavyWeight: 0.42,
+    lowSweepWeight: 0.2,
+    jumpInWeight: 0.1,
+    retreatAfterAttack: 0.5,
+    comboDrive: 0.52,
+    specialIdealMaxDist: 520,
+  },
+  takeshi: {
+    archetype: 'juggernaut',
+    label: 'Armored Shogun',
+    description: 'Disciplined iron defense waiting to unleash devastating odachi draws.',
+    preferredRangeMin: 112,
+    preferredRangeMax: 176,
+    aggression: 0.54,
+    blockSkill: 0.72,
+    lightWeight: 0.3,
+    heavyWeight: 0.42,
+    lowSweepWeight: 0.18,
+    jumpInWeight: 0.1,
+    retreatAfterAttack: 0.2,
+    comboDrive: 0.48,
+    specialIdealMaxDist: 450,
+  },
+  kenzo: {
+    archetype: 'counter',
+    label: 'Reach Tactician',
+    description: 'Controls space effortlessly with long naginata sweeps and crisp parries.',
+    preferredRangeMin: 122,
+    preferredRangeMax: 188,
+    aggression: 0.52,
+    blockSkill: 0.66,
+    lightWeight: 0.36,
+    heavyWeight: 0.28,
+    lowSweepWeight: 0.22,
+    jumpInWeight: 0.14,
+    retreatAfterAttack: 0.46,
+    comboDrive: 0.58,
+    specialIdealMaxDist: 480,
+  },
+  vaelor: {
+    archetype: 'juggernaut',
+    label: 'Glacial Sovereign',
+    description: 'Unflinching titan who crushes rushing foes with frost greatsword cleaves.',
+    preferredRangeMin: 118,
+    preferredRangeMax: 186,
+    aggression: 0.5,
+    blockSkill: 0.74,
+    lightWeight: 0.22,
+    heavyWeight: 0.48,
+    lowSweepWeight: 0.22,
+    jumpInWeight: 0.08,
+    retreatAfterAttack: 0.14,
+    comboDrive: 0.38,
+    specialIdealMaxDist: 490,
+  },
+  yuki: {
+    archetype: 'zoner',
+    label: 'Glacier Lancer',
+    description: 'Surgical long-range spear pokes that keep aggressive fighters pinned out.',
+    preferredRangeMin: 132,
+    preferredRangeMax: 204,
+    aggression: 0.48,
+    blockSkill: 0.64,
+    lightWeight: 0.4,
+    heavyWeight: 0.28,
+    lowSweepWeight: 0.2,
+    jumpInWeight: 0.12,
+    retreatAfterAttack: 0.58,
+    comboDrive: 0.56,
+    specialIdealMaxDist: 540,
+  },
+  boris: {
+    archetype: 'juggernaut',
+    label: 'Siege Breaker',
+    description: 'Relentless heavy axe strikes built to punish timid blocking.',
+    preferredRangeMin: 102,
+    preferredRangeMax: 162,
+    aggression: 0.6,
+    blockSkill: 0.62,
+    lightWeight: 0.26,
+    heavyWeight: 0.48,
+    lowSweepWeight: 0.18,
+    jumpInWeight: 0.08,
+    retreatAfterAttack: 0.12,
+    comboDrive: 0.36,
+    specialIdealMaxDist: 440,
+  },
+  ignis: {
+    archetype: 'counter',
+    label: 'Ember Tactician',
+    description: 'Fluid defensive spacing erupted by sudden spinning flame counters.',
+    preferredRangeMin: 108,
+    preferredRangeMax: 170,
+    aggression: 0.58,
+    blockSkill: 0.64,
+    lightWeight: 0.36,
+    heavyWeight: 0.26,
+    lowSweepWeight: 0.2,
+    jumpInWeight: 0.18,
+    retreatAfterAttack: 0.42,
+    comboDrive: 0.64,
+    specialIdealMaxDist: 480,
+  },
+  volcan: {
+    archetype: 'juggernaut',
+    label: 'Ash Warlord',
+    description: 'Volcanic pressure combining armored approaches with magma waves.',
+    preferredRangeMin: 110,
+    preferredRangeMax: 174,
+    aggression: 0.62,
+    blockSkill: 0.68,
+    lightWeight: 0.24,
+    heavyWeight: 0.48,
+    lowSweepWeight: 0.2,
+    jumpInWeight: 0.08,
+    retreatAfterAttack: 0.15,
+    comboDrive: 0.4,
+    specialIdealMaxDist: 480,
+  },
+  aether: {
+    archetype: 'sovereign',
+    label: 'Starlight Warden',
+    description: 'Regal eclipse knight balancing immense sword reach with astral beams.',
+    preferredRangeMin: 118,
+    preferredRangeMax: 196,
+    aggression: 0.64,
+    blockSkill: 0.7,
+    lightWeight: 0.3,
+    heavyWeight: 0.38,
+    lowSweepWeight: 0.2,
+    jumpInWeight: 0.12,
+    retreatAfterAttack: 0.34,
+    comboDrive: 0.66,
+    specialIdealMaxDist: 560,
+  },
 };
+
+export const ENEMY_PERSONALITY_PROFILES: Record<EnemyPersonality, AiPersonalityProfile> = {
+  aggressive: {
+    archetype: 'rushdown',
+    label: 'Aggressive',
+    description: 'Applies relentless forward pressure and favors crushing follow-ups.',
+    preferredRangeMin: 74,
+    preferredRangeMax: 138,
+    aggression: 0.78,
+    blockSkill: 0.36,
+    lightWeight: 0.36,
+    heavyWeight: 0.34,
+    lowSweepWeight: 0.16,
+    jumpInWeight: 0.14,
+    retreatAfterAttack: 0.14,
+    comboDrive: 0.74,
+    specialIdealMaxDist: 440,
+  },
+  defensive: {
+    archetype: 'counter',
+    label: 'Defensive',
+    description: 'Holds disciplined guard, reads attacks, and punishes openings.',
+    preferredRangeMin: 108,
+    preferredRangeMax: 172,
+    aggression: 0.42,
+    blockSkill: 0.74,
+    lightWeight: 0.38,
+    heavyWeight: 0.24,
+    lowSweepWeight: 0.24,
+    jumpInWeight: 0.14,
+    retreatAfterAttack: 0.48,
+    comboDrive: 0.5,
+    specialIdealMaxDist: 470,
+  },
+  fast: {
+    archetype: 'rushdown',
+    label: 'Fast',
+    description: 'Darting skirmisher relying on rapid chains, jump-ins, and quick retreats.',
+    preferredRangeMin: 64,
+    preferredRangeMax: 118,
+    aggression: 0.74,
+    blockSkill: 0.34,
+    lightWeight: 0.54,
+    heavyWeight: 0.12,
+    lowSweepWeight: 0.14,
+    jumpInWeight: 0.2,
+    retreatAfterAttack: 0.52,
+    comboDrive: 0.84,
+    specialIdealMaxDist: 320,
+  },
+  heavy: {
+    archetype: 'juggernaut',
+    label: 'Heavy',
+    description: 'Unflinching powerhouse executing crushing cleaves and sweeps.',
+    preferredRangeMin: 116,
+    preferredRangeMax: 186,
+    aggression: 0.52,
+    blockSkill: 0.66,
+    lightWeight: 0.2,
+    heavyWeight: 0.48,
+    lowSweepWeight: 0.24,
+    jumpInWeight: 0.08,
+    retreatAfterAttack: 0.12,
+    comboDrive: 0.38,
+    specialIdealMaxDist: 490,
+  },
+  tactical: {
+    archetype: 'zoner',
+    label: 'Tactical',
+    description: 'Controls mid-range spacing and adapts between parries, sweeps, and waves.',
+    preferredRangeMin: 122,
+    preferredRangeMax: 196,
+    aggression: 0.58,
+    blockSkill: 0.64,
+    lightWeight: 0.32,
+    heavyWeight: 0.32,
+    lowSweepWeight: 0.22,
+    jumpInWeight: 0.14,
+    retreatAfterAttack: 0.54,
+    comboDrive: 0.64,
+    specialIdealMaxDist: 520,
+  },
+  balanced: {
+    archetype: 'duelist',
+    label: 'Balanced',
+    description: 'Well-rounded warrior combining clean spacing, guard, and chains.',
+    preferredRangeMin: 95,
+    preferredRangeMax: 155,
+    aggression: 0.58,
+    blockSkill: 0.54,
+    lightWeight: 0.42,
+    heavyWeight: 0.26,
+    lowSweepWeight: 0.18,
+    jumpInWeight: 0.14,
+    retreatAfterAttack: 0.34,
+    comboDrive: 0.58,
+    specialIdealMaxDist: 450,
+  },
+};
+
+function getEffectiveProfile(ai: FighterRuntime): AiPersonalityProfile {
+  const base = ai.aiPersonalityOverride
+    ? ENEMY_PERSONALITY_PROFILES[ai.aiPersonalityOverride]
+    : AI_PERSONALITIES[ai.config.id];
+  return {
+    ...base,
+    aggression: ai.aiAggression ?? base.aggression,
+    blockSkill: ai.aiBlockSkillOverride ?? base.blockSkill,
+    comboDrive: ai.aiComboDriveOverride ?? base.comboDrive,
+  };
+}
 
 export interface DifficultyTuning {
   reactionMin: number;
@@ -211,11 +515,15 @@ function emptyInput(): InputState {
     heavyKick: false,
     special: false,
     block: false,
+    dodge: false,
+    transform: false,
     lightPressed: false,
     heavyPressed: false,
     kickPressed: false,
     heavyKickPressed: false,
     specialPressed: false,
+    dodgePressed: false,
+    transformPressed: false,
     jumpPressed: false,
     runDir: 0,
   };
@@ -358,7 +666,7 @@ export function computeIntelligentAiInput(
     return input;
   }
 
-  const profile = AI_PERSONALITIES[ai.config.id];
+  const profile = getEffectiveProfile(ai);
   const baseTuning = DIFFICULTY_TUNING[ai.aiDifficulty];
 
   // Phase scaling for Bosses (stays fair: never frame-1 impossible reactions!)
@@ -414,7 +722,7 @@ export function computeIntelligentAiInput(
     }
   }
 
-  // --- 3. SPECIAL ABILITY WHEN ENERGY IS FULL & SITUATION MAKES SENSE ---
+  // --- 3. SPECIAL ABILITY OR BOSS SHADOW FORM WHEN ENERGY IS FULL ---
   const oppSafeToSpecial =
     opp.action !== 'knockdown' &&
     opp.invulnTime <= 0.05 &&
@@ -423,15 +731,60 @@ export function computeIntelligentAiInput(
   if (
     ai.energy >= ai.maxEnergy &&
     ai.y === 0 &&
-    oppSafeToSpecial &&
     ai.aiRecoverTimer <= 0 &&
-    !isAttackAction(ai.action)
+    !isAttackAction(ai.action) &&
+    ai.action !== 'dodge'
   ) {
-    const triggerChance = tuning.specialUseChance * (ai.isBossFighter && ai.bossPhase === 3 ? 1.25 : 1) * dt * 2.1;
-    if (Math.random() < triggerChance) {
-      input.specialPressed = true;
-      recordAttackChoice(ai, 'special');
-      ai.aiRecoverTimer = randRange(tuning.recoveryPauseMin, tuning.recoveryPauseMax);
+    // Bosses in Phase II/III can awaken Shadow Form for intense multi-phase escalation
+    if (
+      ai.isBossFighter &&
+      ai.bossPhase >= 2 &&
+      ai.shadowFormTimer <= 0 &&
+      Math.random() < (ai.bossPhase === 3 ? 0.55 : 0.35) * dt * 2.2
+    ) {
+      input.transformPressed = true;
+      ai.aiRecoverTimer = randRange(tuning.recoveryPauseMin * 0.7, tuning.recoveryPauseMax * 0.8);
+      return input;
+    }
+    if (oppSafeToSpecial) {
+      const triggerChance = tuning.specialUseChance * (ai.isBossFighter && ai.bossPhase === 3 ? 1.25 : 1) * dt * 2.1;
+      if (Math.random() < triggerChance) {
+        input.specialPressed = true;
+        recordAttackChoice(ai, 'special');
+        ai.aiRecoverTimer = randRange(tuning.recoveryPauseMin, tuning.recoveryPauseMax);
+        return input;
+      }
+    }
+  }
+
+  // --- 3b. INTELLIGENT SHADOW DODGE (evade projectiles or heavy swings!) ---
+  const dodgeEligible =
+    ai.dodgeCooldown <= 0 &&
+    ai.y === 0 &&
+    ai.action !== 'dodge' &&
+    !isAttackAction(ai.action) &&
+    ai.action !== 'hitstun' &&
+    ai.action !== 'parry_stun' &&
+    ai.action !== 'knockdown';
+  if (dodgeEligible) {
+    const threatProj = projectiles.find(
+      (p) =>
+        p.ownerSide !== ai.side &&
+        Math.abs(p.x - ai.x) < 165 &&
+        Math.sign(p.vx) === Math.sign(ai.x - p.x)
+    );
+    const threatHeavy =
+      (opp.action === 'heavy' || opp.action === 'heavy_kick' || opp.action === 'special') &&
+      opp.actionTime > 0.1 &&
+      opp.actionTime < 0.32 &&
+      absDx < 190 * opp.config.stats.range;
+    const dodgeSkill =
+      (ai.aiPersonalityOverride === 'fast' || ai.aiPersonalityOverride === 'tactical' ? 0.95 : 0.55) *
+      (ai.aiDifficulty === 'easy' ? 0.18 : ai.aiDifficulty === 'normal' ? 0.42 : 0.68);
+    if ((threatProj || threatHeavy) && Math.random() < dodgeSkill * dt * 6.5) {
+      input.dodgePressed = true;
+      input[threatProj && !cornered ? towards : away] = true;
+      ai.aiRecoverTimer = randRange(0.14, 0.24);
       return input;
     }
   }

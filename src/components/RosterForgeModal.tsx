@@ -15,15 +15,28 @@ import {
   Zap,
 } from 'lucide-react';
 import { ARENAS, FIGHTER_LIST, getUpgradeCost, UPGRADE_DEFS } from '../game/data';
-import { ENEMY_ROSTER } from '../game/catalog/enemies';
+import {
+  AI_PERSONALITY_META,
+  ENEMY_FACTION_MAP,
+  ENEMY_FACTIONS,
+  ENEMY_ROSTER,
+} from '../game/catalog/enemies';
+import {
+  applySkinToFighterConfig,
+  getWarriorLevel,
+  WARRIOR_FACTION_MAP,
+  WARRIOR_FACTIONS,
+} from '../game/catalog/warriors';
 import { RARITY_COLORS } from '../game/catalog/progression';
 import {
   AbilityId,
+  EnemyFactionId,
   EnemyTemplate,
   FighterId,
   PlayerProgress,
   RarityTier,
   UpgradeLevels,
+  WarriorFactionId,
   WeaponCategory,
   WeaponItemId,
 } from '../game/types';
@@ -36,6 +49,7 @@ import {
   WEAPON_MAP,
 } from '../game/weapons';
 import { WarriorPortrait } from './WarriorPortrait';
+import { PreviewAnimId, WarriorPreviewCanvas } from './WarriorPreviewCanvas';
 
 type ShopTab = 'weapons' | 'bestiary' | 'abilities' | 'upgrades' | 'warriors';
 
@@ -45,6 +59,8 @@ interface RosterForgeModalProps {
   onBack: () => void;
   onSelectFighter: (id: FighterId) => void;
   onUnlockFighter: (id: FighterId) => void;
+  onSelectSkin?: (fighterId: FighterId, skinId: string) => void;
+  onUnlockSkin?: (fighterId: FighterId, skinId: string) => void;
   onUpgrade: (key: keyof UpgradeLevels) => void;
   onUnlockWeapon: (id: WeaponItemId) => void;
   onEquipWeapon: (id: WeaponItemId) => void;
@@ -91,6 +107,8 @@ export function RosterForgeModal({
   onBack,
   onSelectFighter,
   onUnlockFighter,
+  onSelectSkin,
+  onUnlockSkin,
   onUpgrade,
   onUnlockWeapon,
   onEquipWeapon,
@@ -102,6 +120,13 @@ export function RosterForgeModal({
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
   const [rarityFilter, setRarityFilter] = useState<'all' | RarityTier>('all');
   const [ownedOnly, setOwnedOnly] = useState(false);
+  const [bestiaryFaction, setBestiaryFaction] = useState<'all' | EnemyFactionId>('all');
+  const [bestiaryDiff, setBestiaryDiff] = useState<'all' | 'easy' | 'normal' | 'hard'>('all');
+  const [bestiaryElitesOnly, setBestiaryElitesOnly] = useState(false);
+  const [warriorFaction, setWarriorFaction] = useState<'all' | WarriorFactionId>('all');
+  const [warriorRarity, setWarriorRarity] = useState<'all' | RarityTier>('all');
+  const [inspectedWarriorId, setInspectedWarriorId] = useState<FighterId>(progress.selectedFighter);
+  const [previewAnim, setPreviewAnim] = useState<PreviewAnimId>('idle');
 
   const equippedWeapon = WEAPON_MAP[progress.equippedWeapon] ?? WEAPON_CATALOG[0];
   const equippedLevel = progress.weaponLevels[equippedWeapon.id] ?? 1;
@@ -115,6 +140,16 @@ export function RosterForgeModal({
   });
 
   const bestiaryDefeatedCount = Object.values(progress.enemiesDefeated ?? {}).filter((n) => n > 0).length;
+
+  const filteredEnemies = ENEMY_ROSTER.filter((e) => {
+    if (bestiaryFaction !== 'all' && e.faction !== bestiaryFaction) return false;
+    if (bestiaryDiff !== 'all' && e.difficulty !== bestiaryDiff) return false;
+    if (bestiaryElitesOnly && !e.isElite) return false;
+    return true;
+  });
+
+  const activeFactionMeta =
+    bestiaryFaction !== 'all' ? ENEMY_FACTION_MAP[bestiaryFaction] : null;
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#070609]/90 backdrop-blur-md p-3 sm:p-6">
@@ -448,33 +483,129 @@ export function RosterForgeModal({
             </div>
           )}
 
-          {/* BESTIARY TAB (All 32 unique enemy classes + live Fight button) */}
+          {/* BESTIARY TAB (All 60 unique enemies across 6 factions + live Fight button) */}
           {tab === 'bestiary' && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs text-[#e6dfd2]/70">
-                  Challenge any of the {ENEMY_ROSTER.length} unique shadow warriors directly to earn Coins, XP, and Bestiary milestones.
+                  Challenge any of the {ENEMY_ROSTER.length} unique shadow warriors across {ENEMY_FACTIONS.length} factions to earn Coins, XP, and Bestiary milestones.
                 </p>
                 <span className="text-xs font-bold text-[#f2cf84] tabular-nums">
                   {bestiaryDefeatedCount}/{ENEMY_ROSTER.length} Defeated
                 </span>
               </div>
+
+              {/* Faction filter pills */}
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setBestiaryFaction('all')}
+                  className={`rounded border px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap tabular-nums ${
+                    bestiaryFaction === 'all'
+                      ? 'border-[#d4a24c] bg-[#d4a24c]/18 text-[#f2cf84]'
+                      : 'border-white/12 bg-black/35 text-[#e6dfd2]/70 hover:text-white'
+                  }`}
+                >
+                  All ({bestiaryDefeatedCount}/{ENEMY_ROSTER.length})
+                </button>
+                {ENEMY_FACTIONS.map((fac) => {
+                  const facEnemies = ENEMY_ROSTER.filter((e) => e.faction === fac.id);
+                  const facCleared = facEnemies.filter((e) => (progress.enemiesDefeated?.[e.id] ?? 0) > 0).length;
+                  const active = bestiaryFaction === fac.id;
+                  return (
+                    <button
+                      key={fac.id}
+                      type="button"
+                      onClick={() => setBestiaryFaction(fac.id)}
+                      className={`rounded border px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap tabular-nums ${
+                        active
+                          ? 'bg-white/10 text-white'
+                          : 'border-white/12 bg-black/35 text-[#e6dfd2]/70 hover:text-white'
+                      }`}
+                      style={active ? { borderColor: fac.accentColor, color: fac.accentColor } : undefined}
+                    >
+                      {fac.shortName} ({facCleared}/{facEnemies.length})
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Secondary filters: Difficulty + Elites */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(['all', 'easy', 'normal', 'hard'] as const).map((diff) => (
+                    <button
+                      key={diff}
+                      type="button"
+                      onClick={() => setBestiaryDiff(diff)}
+                      className={`rounded border px-2.5 py-1 text-[11px] font-semibold capitalize transition-colors ${
+                        bestiaryDiff === diff
+                          ? 'border-[#d4a24c] bg-[#d4a24c]/18 text-[#f2cf84]'
+                          : 'border-white/12 bg-black/35 text-[#e6dfd2]/65 hover:text-white'
+                      }`}
+                    >
+                      {diff === 'all' ? 'All Tiers' : diff}
+                    </button>
+                  ))}
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs text-[#e6dfd2]/75 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={bestiaryElitesOnly}
+                    onChange={(e) => setBestiaryElitesOnly(e.target.checked)}
+                    className="accent-[#d4a24c]"
+                  />
+                  Elites Only
+                </label>
+              </div>
+
+              {activeFactionMeta && (
+                <div
+                  className="rounded-md border bg-black/35 px-3.5 py-2.5 text-xs"
+                  style={{ borderColor: `${activeFactionMeta.accentColor}44` }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-display font-bold" style={{ color: activeFactionMeta.accentColor }}>
+                      {activeFactionMeta.name}
+                    </span>
+                    <span className="text-[11px] text-[#e6dfd2]/55">{activeFactionMeta.realm}</span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-[#e6dfd2]/75">{activeFactionMeta.description}</p>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                {ENEMY_ROSTER.map((enemy) => {
+                {filteredEnemies.map((enemy) => {
                   const defeats = progress.enemiesDefeated?.[enemy.id] ?? 0;
                   const arena = ARENAS[enemy.arenaId];
+                  const faction = ENEMY_FACTION_MAP[enemy.faction];
+                  const personality = AI_PERSONALITY_META[enemy.aiPersonality];
                   return (
                     <div
                       key={enemy.id}
-                      className="flex flex-col rounded-lg border border-white/12 bg-[#0d0b10] p-3.5 hover:border-[#d4a24c]/55 transition-colors"
+                      className={`flex flex-col rounded-lg border bg-[#0d0b10] p-3.5 transition-colors ${
+                        enemy.isElite
+                          ? 'border-[#d4a24c]/45 hover:border-[#f2cf84]/80'
+                          : 'border-white/12 hover:border-[#d4a24c]/55'
+                      }`}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <span className="text-[9px] font-bold uppercase tracking-widest" style={{ color: enemy.accentColor }}>
-                            {enemy.className} · {enemy.difficulty}
-                          </span>
-                          <h3 className="font-display text-sm font-bold text-[#f7f2e8]">{enemy.name}</h3>
-                          <p className="text-[11px] text-[#e6dfd2]/55">{enemy.title}</p>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className="text-[9px] font-bold uppercase tracking-widest"
+                              style={{ color: faction?.accentColor ?? enemy.accentColor }}
+                            >
+                              {faction?.shortName} · {enemy.difficulty}
+                            </span>
+                            {enemy.isElite && (
+                              <span className="rounded border border-[#d4a24c]/60 bg-[#d4a24c]/18 px-1 py-0 text-[9px] font-bold uppercase tracking-wider text-[#f2cf84]">
+                                Elite
+                              </span>
+                            )}
+                          </div>
+                          <h3 className="font-display text-sm font-bold text-[#f7f2e8] truncate">{enemy.name}</h3>
+                          <p className="text-[11px] text-[#e6dfd2]/55 truncate">{enemy.title}</p>
                         </div>
                         {defeats > 0 && (
                           <span className="rounded border border-[#5ec9a8]/40 bg-[#5ec9a8]/12 px-1.5 py-0.5 text-[10px] font-bold text-[#5ec9a8] tabular-nums shrink-0">
@@ -482,10 +613,63 @@ export function RosterForgeModal({
                           </span>
                         )}
                       </div>
+
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px]">
+                        <span
+                          className="rounded border border-white/12 bg-black/40 px-1.5 py-0.5 font-semibold"
+                          style={{ color: personality.color, borderColor: `${personality.color}40` }}
+                          title={personality.description}
+                        >
+                          AI: {personality.label}
+                        </span>
+                        <span className="text-[#e6dfd2]/50">{enemy.className}</span>
+                      </div>
+
                       <p className="mt-2 text-[11px] leading-relaxed text-[#e6dfd2]/65 flex-1">
                         {enemy.lore}
                       </p>
-                      <div className="mt-2 text-[10px] text-[#e6dfd2]/60 space-y-0.5">
+
+                      {/* Stat bars */}
+                      <div className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[10px] tabular-nums text-[#e6dfd2]/70">
+                        <div>
+                          <div className="flex justify-between">
+                            <span>HP</span>
+                            <span>{Math.round(enemy.hpScale * 100)}%</span>
+                          </div>
+                          <div className="mt-0.5 h-1 rounded-full bg-white/10 overflow-hidden">
+                            <div className="h-full bg-[#c43b3b]" style={{ width: `${Math.min(100, (enemy.hpScale / 1.55) * 100)}%` }} />
+                          </div>
+                        </div>
+                        <div>
+                          <div className="flex justify-between">
+                            <span>PWR</span>
+                            <span>{Math.round(enemy.powerScale * 100)}%</span>
+                          </div>
+                          <div className="mt-0.5 h-1 rounded-full bg-white/10 overflow-hidden">
+                            <div className="h-full bg-[#d4a24c]" style={{ width: `${Math.min(100, (enemy.powerScale / 1.4) * 100)}%` }} />
+                          </div>
+                        </div>
+                        <div>
+                          <div className="flex justify-between">
+                            <span>SPD</span>
+                            <span>{Math.round(enemy.speedScale * 100)}%</span>
+                          </div>
+                          <div className="mt-0.5 h-1 rounded-full bg-white/10 overflow-hidden">
+                            <div className="h-full bg-[#56cfff]" style={{ width: `${Math.min(100, (enemy.speedScale / 1.35) * 100)}%` }} />
+                          </div>
+                        </div>
+                        <div>
+                          <div className="flex justify-between">
+                            <span>DEF</span>
+                            <span>{Math.round(enemy.defenseScale * 100)}%</span>
+                          </div>
+                          <div className="mt-0.5 h-1 rounded-full bg-white/10 overflow-hidden">
+                            <div className="h-full bg-[#5ec9a8]" style={{ width: `${Math.min(100, (enemy.defenseScale / 1.35) * 100)}%` }} />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="mt-2.5 text-[10px] text-[#e6dfd2]/60 space-y-0.5">
                         <div>Style: <span className="text-[#f3eee3]/85">{enemy.attackStyle}</span></div>
                         <div>Arena: <span className="text-[#f3eee3]/85">{arena?.name}</span></div>
                         <div className="tabular-nums text-[#f2cf84]">Reward: {enemy.rewardCoins}g · {enemy.xpReward} XP</div>
@@ -502,6 +686,9 @@ export function RosterForgeModal({
                   );
                 })}
               </div>
+              {filteredEnemies.length === 0 && (
+                <p className="text-center text-sm text-[#e6dfd2]/50 py-8">No enemies match the selected filters.</p>
+              )}
             </div>
           )}
 
@@ -607,61 +794,429 @@ export function RosterForgeModal({
             </div>
           )}
 
-          {/* WARRIORS TAB */}
-          {tab === 'warriors' && (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              {FIGHTER_LIST.map((f) => {
-                const unlocked = progress.unlockedFighters.includes(f.id);
-                const selected = progress.selectedFighter === f.id;
-                const canAfford = progress.coins >= f.unlockCost;
-                const shortfall = Math.max(0, f.unlockCost - progress.coins);
-                return (
-                  <div key={f.id} className={`flex gap-4 rounded-lg border p-4 transition-colors ${selected ? 'border-[#d4a24c] bg-[#1a161e]' : 'border-white/10 bg-[#0d0b10] hover:border-white/25'}`}>
-                    <WarriorPortrait fighterId={f.id} size={92} />
-                    <div className="flex flex-1 flex-col min-w-0">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <h3 className="font-display text-lg font-bold text-[#f7f2e8] truncate">{f.name}</h3>
-                          <p className="text-xs text-[#d4a24c]">{f.title} · {f.style}</p>
-                        </div>
-                        {selected && <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#5ec9a8] shrink-0"><Check className="w-3.5 h-3.5" />Active</span>}
-                      </div>
-                      <p className="mt-1.5 text-xs leading-relaxed text-[#e6dfd2]/70 line-clamp-2">{f.lore}</p>
-                      <div className="mt-2.5 grid grid-cols-3 gap-2 text-[11px] text-[#f3eee3]/65 tabular-nums">
-                        <div>
-                          <span>HP {f.stats.maxHp}</span>
-                          <div className="mt-0.5 h-1 rounded-full bg-white/10 overflow-hidden"><div className="h-full bg-[#c43b3b]" style={{ width: `${Math.min(100, (f.stats.maxHp / 165) * 100)}%` }} /></div>
-                        </div>
-                        <div>
-                          <span>PWR {Math.round(f.stats.power * 100)}</span>
-                          <div className="mt-0.5 h-1 rounded-full bg-white/10 overflow-hidden"><div className="h-full bg-[#d4a24c]" style={{ width: `${Math.min(100, (f.stats.power / 1.4) * 100)}%` }} /></div>
-                        </div>
-                        <div>
-                          <span>SPD {Math.round(f.stats.speed / 4.5)}</span>
-                          <div className="mt-0.5 h-1 rounded-full bg-white/10 overflow-hidden"><div className="h-full bg-[#5ec9a8]" style={{ width: `${Math.min(100, (f.stats.speed / 460) * 100)}%` }} /></div>
-                        </div>
-                      </div>
-                      <div className="mt-3 flex items-end justify-between gap-2">
-                        <span className="text-[11px] text-[#f3eee3]/60 truncate">Style: <strong className="text-[#f3eee3]/90">{f.specialName}</strong></span>
-                        {unlocked ? (
-                          <button type="button" onClick={() => onSelectFighter(f.id)} disabled={selected} className={`rounded px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${selected ? 'bg-white/10 text-[#f3eee3]/50 cursor-default' : 'bg-[#d4a24c] text-[#0a090c] hover:bg-[#f2cf84]'}`}>
-                            {selected ? 'Selected' : 'Select'}
-                          </button>
-                        ) : (
-                          <div className="flex flex-col items-end">
-                            <button type="button" onClick={() => onUnlockFighter(f.id)} disabled={!canAfford} className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap tabular-nums ${canAfford ? 'bg-[#d4a24c] text-[#0a090c] hover:bg-[#f2cf84]' : 'bg-white/10 text-[#f3eee3]/40 cursor-not-allowed'}`}>
-                              <Lock className="w-3 h-3" />Unlock · {f.unlockCost}
-                            </button>
-                            {!canAfford && <span className="mt-0.5 text-[10px] tabular-nums text-[#e07a7a]">Need {shortfall} more</span>}
-                          </div>
-                        )}
-                      </div>
+          {/* WARRIORS TAB — ULTIMATE ROSTER 2.0 */}
+          {tab === 'warriors' && (() => {
+            const filteredWarriors = FIGHTER_LIST.filter((f) => {
+              if (warriorFaction !== 'all' && f.faction !== warriorFaction) return false;
+              if (warriorRarity !== 'all' && f.rarity !== warriorRarity) return false;
+              return true;
+            });
+            const inspected =
+              FIGHTER_LIST.find((f) => f.id === inspectedWarriorId) ??
+              FIGHTER_LIST.find((f) => f.id === progress.selectedFighter) ??
+              FIGHTER_LIST[0];
+            const inspectedFaction = WARRIOR_FACTION_MAP[inspected.faction];
+            const inspectedUnlocked = progress.unlockedFighters.includes(inspected.id);
+            const inspectedSelected = progress.selectedFighter === inspected.id;
+            const inspectedCanAfford = progress.coins >= inspected.unlockCost;
+            const inspectedShortfall = Math.max(0, inspected.unlockCost - progress.coins);
+            const activeSkinId = progress.fighterSkins?.[inspected.id] ?? 'default';
+            const ownedSkins = progress.unlockedSkins?.[inspected.id] ?? ['default'];
+            const previewConfig = applySkinToFighterConfig(inspected, activeSkinId);
+            const mastery = getWarriorLevel(progress.fighterXp?.[inspected.id]);
+            const wins = progress.fighterWins?.[inspected.id] ?? 0;
+            const unlockedCount = FIGHTER_LIST.filter((f) =>
+              progress.unlockedFighters.includes(f.id)
+            ).length;
+
+            const animButtons: Array<{ id: PreviewAnimId; label: string }> = [
+              { id: 'idle', label: 'Idle' },
+              { id: 'walk_fwd', label: 'Walk' },
+              { id: 'light1', label: 'Light' },
+              { id: 'heavy', label: 'Heavy' },
+              { id: 'kick', label: 'Kick' },
+              { id: 'dodge', label: 'Dodge' },
+              { id: 'special', label: 'Special' },
+              { id: 'shadow_form', label: 'Form' },
+              { id: 'victory', label: 'Victory' },
+            ];
+
+            const statRows = [
+              { label: 'HP', val: `${inspected.stats.maxHp}`, pct: (inspected.stats.maxHp / 170) * 100, color: '#e05252' },
+              { label: 'Power', val: `${Math.round(inspected.stats.power * 100)}`, pct: (inspected.stats.power / 1.45) * 100, color: '#d4a24c' },
+              { label: 'Speed', val: `${Math.round(inspected.stats.speed / 4.5)}`, pct: (inspected.stats.speed / 470) * 100, color: '#4fd6ff' },
+              { label: 'Range', val: `${Math.round(inspected.stats.range)}`, pct: (inspected.stats.range / 155) * 100, color: '#b76dff' },
+              { label: 'Defense', val: `${Math.round(inspected.stats.defense * 100)}`, pct: (inspected.stats.defense / 1.35) * 100, color: '#5ec9a8' },
+              { label: 'Energy', val: `${Math.round(inspected.stats.energyGain * 100)}`, pct: (inspected.stats.energyGain / 1.45) * 100, color: '#ff9640' },
+            ];
+
+            return (
+              <div className="space-y-4">
+                {/* Summary & Filters */}
+                <div className="space-y-3 rounded-lg border border-white/10 bg-[#0d0b10]/90 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs text-[#e6dfd2]/75 tabular-nums">
+                      Roster unlocked: <strong className="text-[#f2cf84]">{unlockedCount}</strong> / {FIGHTER_LIST.length} warriors · {WARRIOR_FACTIONS.length} factions
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(['all', 'rare', 'epic', 'legendary'] as const).map((rar) => (
+                        <button
+                          key={rar}
+                          type="button"
+                          onClick={() => setWarriorRarity(rar)}
+                          className={`rounded px-2.5 py-1 text-[11px] font-semibold capitalize transition-colors whitespace-nowrap ${
+                            warriorRarity === rar
+                              ? 'bg-[#f2cf84] text-[#0a090c]'
+                              : 'border border-white/10 bg-[#141118] text-[#e6dfd2]/70 hover:border-white/25'
+                          }`}
+                        >
+                          {rar === 'all' ? 'All Tiers' : rar}
+                        </button>
+                      ))}
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          )}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setWarriorFaction('all')}
+                      className={`rounded px-2.5 py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                        warriorFaction === 'all'
+                          ? 'bg-[#d4a24c] text-[#0a090c]'
+                          : 'border border-white/10 bg-[#141118] text-[#e6dfd2]/75 hover:border-white/30'
+                      }`}
+                    >
+                      All ({FIGHTER_LIST.length})
+                    </button>
+                    {WARRIOR_FACTIONS.map((fac) => {
+                      const count = FIGHTER_LIST.filter((f) => f.faction === fac.id).length;
+                      const active = warriorFaction === fac.id;
+                      return (
+                        <button
+                          key={fac.id}
+                          type="button"
+                          onClick={() => setWarriorFaction(fac.id)}
+                          className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                            active
+                              ? 'text-[#0a090c]'
+                              : 'border border-white/10 bg-[#141118] text-[#e6dfd2]/75 hover:border-white/30'
+                          }`}
+                          style={active ? { backgroundColor: fac.accentColor } : undefined}
+                        >
+                          <span
+                            className="h-2 w-2 rounded-full"
+                            style={{ backgroundColor: active ? '#0a090c' : fac.accentColor }}
+                          />
+                          {fac.shortName} ({count})
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Split Roster Grid + Live Animated Preview */}
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.15fr_1fr] items-start">
+                  {/* Left: Portrait Grid */}
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    {filteredWarriors.length === 0 ? (
+                      <div className="col-span-full rounded-lg border border-white/10 bg-[#0d0b10] p-8 text-center text-xs text-[#e6dfd2]/60">
+                        No warriors match this faction and rarity filter.
+                      </div>
+                    ) : (
+                      filteredWarriors.map((f) => {
+                        const unlocked = progress.unlockedFighters.includes(f.id);
+                        const activeBattle = progress.selectedFighter === f.id;
+                        const isInspected = inspected.id === f.id;
+                        const fac = WARRIOR_FACTION_MAP[f.faction];
+                        const wMastery = getWarriorLevel(progress.fighterXp?.[f.id]);
+                        const skinId = progress.fighterSkins?.[f.id];
+                        const skinObj = skinId ? f.skins.find((s) => s.id === skinId) : undefined;
+                        return (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => setInspectedWarriorId(f.id)}
+                            className={`group flex items-center gap-3 rounded-lg border p-3 text-left transition-all ${
+                              isInspected
+                                ? 'bg-[#1a1520] shadow-lg'
+                                : activeBattle
+                                  ? 'border-[#d4a24c]/70 bg-[#15121a] hover:border-[#d4a24c]'
+                                  : 'border-white/10 bg-[#0d0b10] hover:border-white/25 hover:bg-[#141118]'
+                            }`}
+                            style={isInspected ? { borderColor: fac.accentColor } : undefined}
+                          >
+                            <div className="relative shrink-0">
+                              <WarriorPortrait
+                                fighterId={f.id}
+                                size={76}
+                                accentOverride={skinObj?.accentColor ?? f.accentColor}
+                              />
+                              {!unlocked && (
+                                <span className="absolute inset-0 flex items-center justify-center rounded-md bg-black/55">
+                                  <Lock className="h-5 w-5 text-[#f2cf84]" />
+                                </span>
+                              )}
+                              <span
+                                className="absolute -bottom-1 left-1/2 -translate-x-1/2 rounded bg-[#0a090c] px-1.5 py-0.5 text-[9px] font-bold tabular-nums text-[#f2cf84] border border-white/15 whitespace-nowrap"
+                              >
+                                Lv.{wMastery.level}
+                              </span>
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-1.5">
+                                <h3 className="font-display text-base font-bold text-[#f7f2e8] truncate">
+                                  {f.name}
+                                </h3>
+                                {activeBattle && (
+                                  <Check className="h-3.5 w-3.5 shrink-0 text-[#5ec9a8]" />
+                                )}
+                              </div>
+                              <p
+                                className="text-[11px] font-semibold truncate"
+                                style={{ color: fac.accentColor }}
+                              >
+                                {fac.shortName} ·{' '}
+                                <span
+                                  className="capitalize"
+                                  style={{ color: RARITY_COLORS[f.rarity].hex }}
+                                >
+                                  {f.rarity}
+                                </span>
+                              </p>
+                              <p className="mt-0.5 text-[11px] text-[#e6dfd2]/65 truncate">
+                                {f.title} · {f.weaponName}
+                              </p>
+                              <div className="mt-2 flex items-center justify-between text-[10px] tabular-nums text-[#f3eee3]/60">
+                                <span>HP {f.stats.maxHp}</span>
+                                <span>PWR {Math.round(f.stats.power * 100)}</span>
+                                <span>SPD {Math.round(f.stats.speed / 4.5)}</span>
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  {/* Right: Live Animated Detail Panel */}
+                  <div
+                    className="lg:sticky lg:top-4 rounded-xl border bg-[#0d0b10] p-4 space-y-4"
+                    style={{ borderColor: `${inspectedFaction.accentColor}55` }}
+                  >
+                    {/* Live Full-Body Canvas Preview */}
+                    <div className="space-y-2">
+                      <WarriorPreviewCanvas
+                        fighter={previewConfig}
+                        animation={previewAnim}
+                        height={230}
+                      />
+                      <div className="flex flex-wrap gap-1">
+                        {animButtons.map((ab) => (
+                          <button
+                            key={ab.id}
+                            type="button"
+                            onClick={() => setPreviewAnim(ab.id)}
+                            className={`rounded px-2 py-1 text-[10px] font-semibold transition-colors whitespace-nowrap ${
+                              previewAnim === ab.id
+                                ? 'bg-[#d4a24c] text-[#0a090c]'
+                                : 'border border-white/10 bg-[#141118] text-[#e6dfd2]/70 hover:text-[#f7f2e8]'
+                            }`}
+                          >
+                            {ab.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Header & Bio */}
+                    <div className="flex items-start gap-3">
+                      <WarriorPortrait
+                        fighterId={inspected.id}
+                        size={68}
+                        shape="circle"
+                        accentOverride={previewConfig.accentColor}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="font-display text-2xl font-black text-[#f7f2e8] leading-tight">
+                            {inspected.name}
+                          </h3>
+                          <span
+                            className="text-[11px] font-bold uppercase tracking-wider"
+                            style={{ color: RARITY_COLORS[inspected.rarity].hex }}
+                          >
+                            {inspected.rarity}
+                          </span>
+                        </div>
+                        <p className="text-xs font-semibold" style={{ color: inspectedFaction.accentColor }}>
+                          {inspected.title} · {inspectedFaction.name}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-[#e6dfd2]/65">
+                          {inspected.style} · {inspected.weaponName}
+                        </p>
+                      </div>
+                    </div>
+
+                    <p className="text-xs leading-relaxed text-[#e6dfd2]/80">
+                      {inspected.bio ?? inspected.lore}
+                    </p>
+
+                    {/* Special Ability */}
+                    <div className="rounded-lg border border-white/10 bg-[#141118] p-2.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-[#f2cf84] inline-flex items-center gap-1.5">
+                          <Sparkles className="h-3.5 w-3.5" />
+                          {inspected.specialName}
+                        </span>
+                        <span className="text-[10px] uppercase tracking-wider text-[#e6dfd2]/50">
+                          Signature Art
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] text-[#e6dfd2]/70">{inspected.specialDesc}</p>
+                    </div>
+
+                    {/* Mastery Progress */}
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px] tabular-nums">
+                        <span className="font-semibold text-[#f3eee3]/85">
+                          Mastery Lv.{mastery.level} · {wins} {wins === 1 ? 'win' : 'wins'}
+                        </span>
+                        <span className="text-[#e6dfd2]/55">
+                          {mastery.level >= 20 ? 'MAX' : `${mastery.current} / ${mastery.needed} XP`}
+                        </span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                        <div
+                          className="h-full transition-all"
+                          style={{
+                            width: `${mastery.pct}%`,
+                            backgroundColor: inspectedFaction.accentColor,
+                          }}
+                        />
+                      </div>
+                      {inspected.masteryAchievement && (
+                        <p className="text-[10px] text-[#e6dfd2]/55">
+                          Achievement: {inspected.masteryAchievement}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Skins Selector */}
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-[#f3eee3]/60">
+                        Outfits & Color Schemes
+                      </div>
+                      <div className="grid grid-cols-3 gap-2">
+                        {inspected.skins.map((skin) => {
+                          const skinOwned = ownedSkins.includes(skin.id) || skin.unlockCost === 0;
+                          const skinActive = activeSkinId === skin.id;
+                          const lvlLocked = Boolean(skin.requiredLevel && progress.level < skin.requiredLevel);
+                          const skinCanAfford = progress.coins >= skin.unlockCost && !lvlLocked;
+                          return (
+                            <button
+                              key={skin.id}
+                              type="button"
+                              disabled={!inspectedUnlocked || (!skinOwned && !skinCanAfford)}
+                              onClick={() => {
+                                if (!inspectedUnlocked) return;
+                                if (skinOwned) {
+                                  onSelectSkin?.(inspected.id, skin.id);
+                                } else {
+                                  onUnlockSkin?.(inspected.id, skin.id);
+                                }
+                              }}
+                              className={`flex flex-col items-start gap-1 rounded-lg border p-2 text-left transition-colors ${
+                                skinActive
+                                  ? 'border-[#f2cf84] bg-[#1e1924]'
+                                  : skinOwned && inspectedUnlocked
+                                    ? 'border-white/15 bg-[#141118] hover:border-white/35'
+                                    : 'border-white/10 bg-[#0b090e] opacity-75'
+                              }`}
+                            >
+                              <div className="flex w-full items-center justify-between gap-1">
+                                <span
+                                  className="h-3.5 w-3.5 rounded-full border border-white/30"
+                                  style={{
+                                    background: `linear-gradient(135deg, ${skin.accentColor}, ${skin.secondaryGlow})`,
+                                  }}
+                                />
+                                {skinActive ? (
+                                  <Check className="h-3 w-3 text-[#5ec9a8]" />
+                                ) : !skinOwned ? (
+                                  <Lock className="h-3 w-3 text-[#e6dfd2]/50" />
+                                ) : null}
+                              </div>
+                              <span className="text-[10px] font-semibold text-[#f7f2e8] truncate w-full">
+                                {skin.name}
+                              </span>
+                              <span className="text-[9px] tabular-nums text-[#e6dfd2]/60">
+                                {skinActive
+                                  ? 'Equipped'
+                                  : skinOwned
+                                    ? 'Equip'
+                                    : lvlLocked
+                                      ? `Lv.${skin.requiredLevel}`
+                                      : `${skin.unlockCost}c`}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* 6 Stat Bars */}
+                    <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-[11px] tabular-nums">
+                      {statRows.map((s) => (
+                        <div key={s.label}>
+                          <div className="flex justify-between text-[#f3eee3]/75">
+                            <span>{s.label}</span>
+                            <span className="font-semibold text-[#f7f2e8]">{s.val}</span>
+                          </div>
+                          <div className="mt-0.5 h-1.5 rounded-full bg-white/10 overflow-hidden">
+                            <div
+                              className="h-full transition-all"
+                              style={{
+                                width: `${Math.min(100, Math.max(12, s.pct))}%`,
+                                backgroundColor: s.color,
+                              }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Action Button */}
+                    <div className="pt-1">
+                      {inspectedUnlocked ? (
+                        <button
+                          type="button"
+                          onClick={() => onSelectFighter(inspected.id)}
+                          disabled={inspectedSelected}
+                          className={`w-full rounded-lg py-2.5 text-sm font-bold transition-colors whitespace-nowrap ${
+                            inspectedSelected
+                              ? 'bg-white/10 text-[#5ec9a8] cursor-default'
+                              : 'bg-[#d4a24c] text-[#0a090c] hover:bg-[#f2cf84]'
+                          }`}
+                        >
+                          {inspectedSelected ? 'Selected Warrior' : `Select ${inspected.name}`}
+                        </button>
+                      ) : (
+                        <div className="space-y-1">
+                          <button
+                            type="button"
+                            onClick={() => onUnlockFighter(inspected.id)}
+                            disabled={!inspectedCanAfford}
+                            className={`inline-flex w-full items-center justify-center gap-2 rounded-lg py-2.5 text-sm font-bold transition-colors whitespace-nowrap tabular-nums ${
+                              inspectedCanAfford
+                                ? 'bg-[#d4a24c] text-[#0a090c] hover:bg-[#f2cf84]'
+                                : 'bg-white/10 text-[#f3eee3]/45 cursor-not-allowed'
+                            }`}
+                          >
+                            <Lock className="h-4 w-4" />
+                            Unlock {inspected.name} · {inspected.unlockCost} Coins
+                          </button>
+                          {!inspectedCanAfford && (
+                            <p className="text-center text-[11px] tabular-nums text-[#e07a7a]">
+                              Need {inspectedShortfall} more coins
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       </div>
     </div>

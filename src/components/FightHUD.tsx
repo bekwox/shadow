@@ -1,9 +1,12 @@
 import { Pause, Volume2, VolumeX } from 'lucide-react';
+import { FIGHTERS } from '../game/data';
+import { WARRIOR_FACTION_MAP } from '../game/catalog/warriors';
 import { HudSnapshot, TrainingBehavior } from '../game/types';
 import { WarriorPortrait } from './WarriorPortrait';
 
 interface FightHUDProps {
   hud: HudSnapshot;
+  playerLevel?: number;
   muted: boolean;
   onToggleMute: () => void;
   onTogglePause: () => void;
@@ -13,10 +16,9 @@ interface FightHUDProps {
   onTrainingToggleEnergy: () => void;
 }
 
-const OCTAGON_CLIP = 'polygon(28% 0%, 72% 0%, 100% 28%, 100% 72%, 72% 100%, 28% 100%, 0% 72%, 0% 28%)';
-
 export function FightHUD({
   hud,
+  playerLevel = 1,
   muted,
   onToggleMute,
   onTogglePause,
@@ -34,49 +36,68 @@ export function FightHUD({
   const eEnergyPct = Math.max(0, Math.min(100, (hud.enemyEnergy / hud.enemyMaxEnergy) * 100));
 
   const specialReady = hud.playerEnergy >= hud.playerMaxEnergy;
+  const pFaction = WARRIOR_FACTION_MAP[FIGHTERS[hud.playerId]?.faction ?? 'ancient_samurai'];
+  const eFaction = WARRIOR_FACTION_MAP[FIGHTERS[hud.enemyId]?.faction ?? 'crimson_order'];
 
   return (
     <div className="pointer-events-none fixed inset-x-0 top-0 z-20 px-2 pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-5 sm:pt-3">
       <div className="mx-auto flex max-w-6xl items-center gap-1.5 sm:gap-2.5">
-        {/* Player Forged-Gold Octagonal Portrait + Cyan-Gold Beveled Bars */}
+        {/* Player Circular Forged Portrait + Level Seal + Faction Health Bar */}
         <div className="flex flex-1 min-w-0 items-center gap-0">
-          <div
-            className="relative z-10 shrink-0 p-[3px] bg-gradient-to-br from-[#f2cf84] via-[#48beff] to-[#6e4a1c] shadow-[0_6px_24px_rgba(0,0,0,0.94),0_0_20px_rgba(72,190,255,0.34)]"
-            style={{ clipPath: OCTAGON_CLIP }}
-          >
-            <div className="bg-[#09080c] p-[2px]" style={{ clipPath: OCTAGON_CLIP }}>
-              <WarriorPortrait
-                fighterId={hud.playerId}
-                size={54}
-                className="sm:w-[68px] sm:h-[68px]"
-              />
+          <div className="relative z-10 shrink-0">
+            <div
+              className="rounded-full p-[3px] shadow-[0_6px_24px_rgba(0,0,0,0.94)]"
+              style={{
+                background: `linear-gradient(135deg, #f2cf84, ${hud.playerAccent}, #3a2314)`,
+                boxShadow: `0 6px 24px rgba(0,0,0,0.94), 0 0 22px ${hud.playerAccent}55`,
+              }}
+            >
+              <div className="rounded-full bg-[#09080c] p-[2px]">
+                <WarriorPortrait
+                  fighterId={hud.playerId}
+                  size={56}
+                  shape="circle"
+                  accentOverride={hud.playerAccent}
+                  className="sm:w-[70px] sm:h-[70px]"
+                />
+              </div>
             </div>
+            <span
+              className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 rounded-sm border border-[#f2cf84]/80 bg-[#0b090e] px-1.5 py-[1px] text-[9px] sm:text-[10px] font-extrabold tabular-nums text-[#f2cf84] shadow-[0_2px_8px_rgba(0,0,0,0.95)] whitespace-nowrap"
+            >
+              Lv. {playerLevel}
+            </span>
           </div>
 
           <div className="-ml-3 flex-1 min-w-0">
             {/* Name & HP */}
             <div className="mb-0.5 flex items-baseline justify-between gap-1 pl-4 pr-1">
-              <span className="font-display text-[11px] sm:text-sm md:text-base font-extrabold uppercase tracking-[0.11em] text-[#faf4e8] drop-shadow-[0_2px_6px_rgba(0,0,0,0.98)] truncate">
-                {hud.playerName}
-              </span>
+              <div className="flex items-baseline gap-1.5 min-w-0">
+                <span className="font-display text-[11px] sm:text-sm md:text-base font-extrabold uppercase tracking-[0.11em] text-[#faf4e8] drop-shadow-[0_2px_6px_rgba(0,0,0,0.98)] truncate">
+                  {hud.playerName}
+                </span>
+                <span className="hidden md:inline text-[9px] font-semibold uppercase tracking-[0.12em] opacity-75 truncate" style={{ color: pFaction.accentColor }}>
+                  {pFaction.shortName}
+                </span>
+              </div>
               <span className="text-[10px] sm:text-xs font-bold tabular-nums text-[#f2cf84] drop-shadow-[0_1px_4px_rgba(0,0,0,0.98)] shrink-0">
                 {hud.playerHp}
               </span>
             </div>
 
-            {/* Beveled Tapered Forged-Bronze Health Bar */}
+            {/* Beveled Tapered Faction Health Bar */}
             <div className="relative h-4 sm:h-[22px] w-full overflow-hidden rounded-r-sm border-2 border-[#d4a24c]/90 bg-[#08070b]/95 shadow-[0_6px_18px_rgba(0,0,0,0.86),inset_0_2px_6px_rgba(0,0,0,0.95)] -skew-x-[18deg]">
               <div
                 className="absolute inset-y-0 left-0 bg-[#ffe9b5]/92 transition-all duration-150"
                 style={{ width: `${pGhostPct}%` }}
               />
               <div
-                className="absolute inset-y-0 left-0 bg-gradient-to-r from-[#0e6f9e] via-[#3eaee8] to-[#8ee7ff] shadow-[inset_0_2px_0_rgba(255,255,255,0.55)]"
+                className={`absolute inset-y-0 left-0 bg-gradient-to-r ${pFaction.barGradient} shadow-[inset_0_2px_0_rgba(255,255,255,0.52)]`}
                 style={{ width: `${pPct}%` }}
               />
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-0 opacity-25"
+                className="pointer-events-none absolute inset-0 opacity-22"
                 style={{
                   backgroundImage:
                     'repeating-linear-gradient(90deg, transparent 0, transparent 24%, rgba(0,0,0,0.9) 24%, rgba(0,0,0,0.9) 25%)',
@@ -115,12 +136,26 @@ export function FightHUD({
               )}
             </div>
 
-            {specialReady && (
-              <div className="mt-0.5 pl-3.5 text-[10px] font-bold tracking-[0.14em] text-[#f2cf84] uppercase drop-shadow-[0_1px_4px_rgba(0,0,0,0.98)]">
-                <span className="hidden lg:inline">Special Ready · L</span>
-                <span className="lg:hidden">Special Ready · SP</span>
+            {hud.playerShadowFormTimer > 0 ? (
+              <div className="mt-0.5 pl-3.5 flex items-center gap-2 max-w-[260px]">
+                <span className="text-[10px] font-extrabold tracking-[0.14em] text-[#e8b8ff] uppercase drop-shadow-[0_1px_6px_rgba(168,85,247,0.9)] whitespace-nowrap animate-pulse">
+                  Shadow Form · {hud.playerShadowFormTimer.toFixed(1)}s
+                </span>
+                <div className="h-1 flex-1 overflow-hidden rounded-full bg-black/70">
+                  <div
+                    className="h-full bg-gradient-to-r from-[#a855f7] via-[#e8b8ff] to-[#f2cf84]"
+                    style={{
+                      width: `${Math.min(100, (hud.playerShadowFormTimer / Math.max(0.1, hud.playerShadowFormMax)) * 100)}%`,
+                    }}
+                  />
+                </div>
               </div>
-            )}
+            ) : specialReady ? (
+              <div className="mt-0.5 pl-3.5 text-[10px] font-bold tracking-[0.14em] text-[#f2cf84] uppercase drop-shadow-[0_1px_4px_rgba(0,0,0,0.98)]">
+                <span className="hidden lg:inline">Special · L &nbsp;|&nbsp; Transform · Q / F</span>
+                <span className="lg:hidden">Ready · SP / FORM</span>
+              </div>
+            ) : null}
 
             {hud.playerCombo >= 2 && (
               <div className="mt-1 pl-3.5 font-display text-lg sm:text-2xl font-extrabold tracking-wide text-[#8ee7ff] drop-shadow-[0_3px_12px_rgba(0,0,0,0.98)] tabular-nums">
@@ -218,7 +253,7 @@ export function FightHUD({
                 style={{ width: `${eGhostPct}%` }}
               />
               <div
-                className="absolute inset-y-0 right-0 bg-gradient-to-l from-[#a61b1b] via-[#e04832] to-[#f4bd4f] shadow-[inset_0_2px_0_rgba(255,250,225,0.5)]"
+                className={`absolute inset-y-0 right-0 bg-gradient-to-l ${eFaction.barGradient} shadow-[inset_0_2px_0_rgba(255,250,225,0.48)]`}
                 style={{ width: `${ePct}%` }}
               />
               <div
@@ -287,6 +322,12 @@ export function FightHUD({
               </span>
             </div>
 
+            {hud.enemyShadowFormTimer > 0 && (
+              <div className="mt-0.5 pr-3.5 text-right text-[10px] font-extrabold tracking-[0.14em] text-[#e8b8ff] uppercase drop-shadow-[0_1px_6px_rgba(168,85,247,0.9)] animate-pulse">
+                Awakened · {hud.enemyShadowFormTimer.toFixed(1)}s
+              </div>
+            )}
+
             {hud.enemyCombo >= 2 && (
               <div className="mt-0.5 pr-3.5 text-right font-display text-lg sm:text-2xl font-extrabold tracking-wide text-[#ff8b78] drop-shadow-[0_3px_12px_rgba(0,0,0,0.98)] tabular-nums">
                 {hud.enemyCombo} Hits
@@ -294,21 +335,31 @@ export function FightHUD({
             )}
           </div>
 
-          <div
-            className={`relative z-10 shrink-0 p-[3px] shadow-[0_6px_24px_rgba(0,0,0,0.94)] ${
-              hud.isBossFight
-                ? 'bg-gradient-to-bl from-[#f2cf84] via-[#e03e36] to-[#521414] shadow-[0_6px_24px_rgba(0,0,0,0.94),0_0_24px_rgba(224,62,54,0.48)]'
-                : 'bg-gradient-to-bl from-[#f2cf84] via-[#d95f4a] to-[#52221a] shadow-[0_6px_24px_rgba(0,0,0,0.94),0_0_18px_rgba(224,90,72,0.34)]'
-            }`}
-            style={{ clipPath: OCTAGON_CLIP }}
-          >
-            <div className="bg-[#09080c] p-[2px]" style={{ clipPath: OCTAGON_CLIP }}>
-              <WarriorPortrait
-                fighterId={hud.enemyId}
-                size={54}
-                className="sm:w-[68px] sm:h-[68px] -scale-x-100"
-              />
+          <div className="relative z-10 shrink-0">
+            <div
+              className="rounded-full p-[3px] shadow-[0_6px_24px_rgba(0,0,0,0.94)]"
+              style={{
+                background: hud.isBossFight
+                  ? 'linear-gradient(225deg, #f2cf84, #e03e36, #4a1012)'
+                  : `linear-gradient(225deg, #f2cf84, ${hud.enemyAccent}, #3a1a16)`,
+                boxShadow: `0 6px 24px rgba(0,0,0,0.94), 0 0 22px ${hud.enemyAccent}55`,
+              }}
+            >
+              <div className="rounded-full bg-[#09080c] p-[2px]">
+                <WarriorPortrait
+                  fighterId={hud.enemyId}
+                  size={56}
+                  shape="circle"
+                  accentOverride={hud.enemyAccent}
+                  className="sm:w-[70px] sm:h-[70px] -scale-x-100"
+                />
+              </div>
             </div>
+            {hud.isBossFight && (
+              <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 rounded-sm border border-[#ff7066]/80 bg-[#1a0809] px-1.5 py-[1px] text-[9px] font-extrabold uppercase tracking-wider text-[#ff9b92] shadow-[0_2px_8px_rgba(0,0,0,0.95)] whitespace-nowrap">
+                Boss
+              </span>
+            )}
           </div>
         </div>
       </div>
@@ -377,9 +428,9 @@ export function FightHUD({
       <div className="hidden lg:flex fixed bottom-3 left-1/2 -translate-x-1/2 items-center gap-3 text-[10px] tracking-[0.12em] uppercase text-[#f3eee3]/55 drop-shadow-[0_1px_4px_rgba(0,0,0,0.98)] whitespace-nowrap">
         {hud.isLocalMp ? (
           <>
-            <span className="text-[#7ce6ff]/80">P1: A/D Move · W Jump · S Crouch · J Light · K Heavy · L Special · Space Block</span>
+            <span className="text-[#7ce6ff]/80">P1: A/D · W · S · J/K/L · Shift Dodge · Q Form · Space Block</span>
             <span>|</span>
-            <span className="text-[#ff8b78]/85">P2: Arrows · Num 1 Light · Num 2 Heavy · Num 3 Special · Num 0 Block</span>
+            <span className="text-[#ff8b78]/85">P2: Arrows · Num 1/2/3 · Num 4 Form · Num . Dodge · Num 0 Block</span>
           </>
         ) : (
           <>
@@ -389,15 +440,17 @@ export function FightHUD({
             <span>·</span>
             <span>S Crouch</span>
             <span>·</span>
-            <span>J Punch</span>
+            <span>J Light</span>
             <span>·</span>
             <span>K Heavy</span>
             <span>·</span>
-            <span>U Kick</span>
+            <span>U/I Kick</span>
             <span>·</span>
-            <span>I Hvy Kick</span>
+            <span>Shift/E Dodge</span>
             <span>·</span>
             <span>L Special</span>
+            <span>·</span>
+            <span>Q/F Form</span>
             <span>·</span>
             <span>Space Block</span>
           </>

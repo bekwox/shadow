@@ -16,6 +16,8 @@ export const DEFAULT_INPUT_BINDINGS: InputBindingMap = {
   kick: ['KeyU'],
   heavyKick: ['KeyI'],
   special: ['KeyL'],
+  dodge: ['ShiftLeft', 'KeyE'],
+  transform: ['KeyQ', 'KeyF'],
   block: ['Space'],
   pause: ['Escape', 'KeyP'],
 };
@@ -30,6 +32,8 @@ export const P1_LOCAL_MP_BINDINGS: InputBindingMap = {
   kick: ['KeyU'],
   heavyKick: ['KeyI'],
   special: ['KeyL'],
+  dodge: ['ShiftLeft', 'KeyE'],
+  transform: ['KeyQ', 'KeyF'],
   block: ['Space'],
   pause: ['Escape', 'KeyP'],
 };
@@ -44,6 +48,8 @@ export const P2_LOCAL_MP_BINDINGS: InputBindingMap = {
   kick: [],
   heavyKick: [],
   special: ['Numpad3'],
+  dodge: ['ShiftRight', 'NumpadDecimal'],
+  transform: ['Numpad4'],
   block: ['Numpad0'],
   pause: [],
 };
@@ -63,11 +69,15 @@ export function createEmptyInputState(): InputState {
     heavyKick: false,
     special: false,
     block: false,
+    dodge: false,
+    transform: false,
     lightPressed: false,
     heavyPressed: false,
     kickPressed: false,
     heavyKickPressed: false,
     specialPressed: false,
+    dodgePressed: false,
+    transformPressed: false,
     jumpPressed: false,
     runDir: 0,
   };
@@ -148,7 +158,12 @@ export class InputManager {
       code === 'ArrowLeft' ||
       code === 'ArrowRight' ||
       (this.localMpEnabled &&
-        (code === 'Numpad0' || code === 'Numpad1' || code === 'Numpad2' || code === 'Numpad3'))
+        (code === 'Numpad0' ||
+          code === 'Numpad1' ||
+          code === 'Numpad2' ||
+          code === 'Numpad3' ||
+          code === 'Numpad4' ||
+          code === 'NumpadDecimal'))
     );
   }
 
@@ -210,6 +225,16 @@ export class InputManager {
       this.keyState.specialPressed = true;
       this.pushBuffer(this.buffer, 'special', currentTime);
     }
+    if (this.matches(code, 'dodge')) {
+      this.keyState.dodge = true;
+      this.keyState.dodgePressed = true;
+      this.pushBuffer(this.buffer, 'dodge', currentTime);
+    }
+    if (this.matches(code, 'transform')) {
+      this.keyState.transform = true;
+      this.keyState.transformPressed = true;
+      this.pushBuffer(this.buffer, 'transform', currentTime);
+    }
     if (this.matches(code, 'block')) {
       this.keyState.block = true;
     }
@@ -255,6 +280,16 @@ export class InputManager {
         this.p2KeyState.specialPressed = true;
         this.pushBuffer(this.p2Buffer, 'special', currentTime);
       }
+      if (this.matchesP2(code, 'dodge')) {
+        this.p2KeyState.dodge = true;
+        this.p2KeyState.dodgePressed = true;
+        this.pushBuffer(this.p2Buffer, 'dodge', currentTime);
+      }
+      if (this.matchesP2(code, 'transform')) {
+        this.p2KeyState.transform = true;
+        this.p2KeyState.transformPressed = true;
+        this.pushBuffer(this.p2Buffer, 'transform', currentTime);
+      }
       if (this.matchesP2(code, 'block')) {
         this.p2KeyState.block = true;
       }
@@ -280,6 +315,8 @@ export class InputManager {
     if (this.matches(code, 'kick')) this.keyState.kick = false;
     if (this.matches(code, 'heavyKick')) this.keyState.heavyKick = false;
     if (this.matches(code, 'special')) this.keyState.special = false;
+    if (this.matches(code, 'dodge')) this.keyState.dodge = false;
+    if (this.matches(code, 'transform')) this.keyState.transform = false;
     if (this.matches(code, 'block')) this.keyState.block = false;
 
     // Player 2
@@ -297,6 +334,8 @@ export class InputManager {
       if (this.matchesP2(code, 'light')) this.p2KeyState.light = false;
       if (this.matchesP2(code, 'heavy')) this.p2KeyState.heavy = false;
       if (this.matchesP2(code, 'special')) this.p2KeyState.special = false;
+      if (this.matchesP2(code, 'dodge')) this.p2KeyState.dodge = false;
+      if (this.matchesP2(code, 'transform')) this.p2KeyState.transform = false;
       if (this.matchesP2(code, 'block')) this.p2KeyState.block = false;
     }
   }
@@ -338,6 +377,18 @@ export class InputManager {
         this.pushBuffer(buffer, 'special', currentTime);
       }
       target.special = pressed;
+    } else if (control === 'dodge') {
+      if (pressed && !target.dodge) {
+        target.dodgePressed = true;
+        this.pushBuffer(buffer, 'dodge', currentTime);
+      }
+      target.dodge = pressed;
+    } else if (control === 'transform') {
+      if (pressed && !target.transform) {
+        target.transformPressed = true;
+        this.pushBuffer(buffer, 'transform', currentTime);
+      }
+      target.transform = pressed;
     } else if (control === 'up') {
       if (pressed && !target.up) {
         target.jumpPressed = true;
@@ -401,11 +452,15 @@ export class InputManager {
       heavyKick: keyState.heavyKick || touchState.heavyKick,
       special: keyState.special || touchState.special,
       block: keyState.block || touchState.block,
+      dodge: keyState.dodge || touchState.dodge,
+      transform: keyState.transform || touchState.transform,
       lightPressed: has('light'),
       heavyPressed: has('heavy'),
       kickPressed: has('kick'),
       heavyKickPressed: has('heavyKick'),
       specialPressed: has('special'),
+      dodgePressed: has('dodge'),
+      transformPressed: has('transform'),
       jumpPressed: has('jump'),
       runDir: keyState.runDir,
     };
@@ -415,12 +470,16 @@ export class InputManager {
     keyState.kickPressed = false;
     keyState.heavyKickPressed = false;
     keyState.specialPressed = false;
+    keyState.dodgePressed = false;
+    keyState.transformPressed = false;
     keyState.jumpPressed = false;
     touchState.lightPressed = false;
     touchState.heavyPressed = false;
     touchState.kickPressed = false;
     touchState.heavyKickPressed = false;
     touchState.specialPressed = false;
+    touchState.dodgePressed = false;
+    touchState.transformPressed = false;
     touchState.jumpPressed = false;
     buffer.length = 0;
 

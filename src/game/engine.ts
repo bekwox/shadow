@@ -1,4 +1,9 @@
-import { AI_PERSONALITIES, computeIntelligentAiInput, evaluateBossPhase } from './ai';
+import {
+  AI_PERSONALITIES,
+  computeIntelligentAiInput,
+  ENEMY_PERSONALITY_PROFILES,
+  evaluateBossPhase,
+} from './ai';
 import { drawArena, drawForegroundFog } from './arenas';
 import { soundEngine } from './audio';
 import { BOSS_ENCOUNTERS, FIGHTERS, STORY_CHAPTERS } from './data';
@@ -11,7 +16,7 @@ import {
   updateFighterCloth,
   updateFighterPose,
 } from './renderer';
-import { ENEMY_ROSTER } from './catalog/enemies';
+import { ENEMY_ROSTER, SURVIVAL_ENEMY_ORDER } from './catalog/enemies';
 import { getPlayerLevelBonuses } from './catalog/progression';
 import {
   computeActiveSetBonuses,
@@ -33,6 +38,7 @@ import {
   ClothNode,
   ConnectionPhase,
   DifficultyLevel,
+  EnemyPersonality,
   FighterAction,
   FighterConfig,
   FighterId,
@@ -292,6 +298,10 @@ export interface MatchConfig {
   enemySpeedScale?: number;
   enemyDefenseScale?: number;
   enemyAggressionOverride?: number;
+  enemyPersonalityOverride?: EnemyPersonality;
+  enemyBlockSkillOverride?: number;
+  enemyComboDriveOverride?: number;
+  enemyIsElite?: boolean;
   enemyXpReward?: number;
   enemyCoinReward?: number;
   arenaId: ArenaId;
@@ -391,6 +401,10 @@ export class ShadowCombatEngine {
   private remoteInputUpdatedAt = -10;
   private netSendTimer = 0;
   private netSeq = 0;
+  private lastRemoteInputSeq = -1;
+  private lastAppliedSnapshotSeq = -1;
+  private netTargetPlayer: { x: number; y: number } | null = null;
+  private netTargetEnemy: { x: number; y: number } | null = null;
   private lastSentInputKey = '';
   private onNetInputSend?: (packet: NetInputPacket) => void;
   private onNetSnapshotSend?: (snapshot: NetMatchSnapshot) => void;
@@ -456,11 +470,15 @@ export class ShadowCombatEngine {
       heavyKick: false,
       special: false,
       block: false,
+      dodge: false,
+      transform: false,
       lightPressed: false,
       heavyPressed: false,
       kickPressed: false,
       heavyKickPressed: false,
       specialPressed: false,
+      dodgePressed: false,
+      transformPressed: false,
       jumpPressed: false,
       runDir: 0,
     };
@@ -553,6 +571,11 @@ export class ShadowCombatEngine {
     this.remoteInputState = this.emptyInput();
     this.remoteInputUpdatedAt = -10;
     this.netSendTimer = 0;
+    this.netSeq = 0;
+    this.lastRemoteInputSeq = -1;
+    this.lastAppliedSnapshotSeq = -1;
+    this.netTargetPlayer = null;
+    this.netTargetEnemy = null;
     this.lastSentInputKey = '';
     this.clearInputEdges();
     this.setupRound(true);
@@ -650,6 +673,10 @@ export class ShadowCombatEngine {
   }
 
   public setRemoteInput(packet: NetInputPacket): void {
+    // Discard stale out-of-order input packets while still accepting sequence reset on rematch
+    const isReset = packet.seq <= 5 && this.lastRemoteInputSeq > 20;
+    if (!isReset && packet.seq <= this.lastRemoteInputSeq) return;
+    this.lastRemoteInputSeq = packet.seq;
     this.remoteInputState = {
       left: Boolean(packet.left),
       right: Boolean(packet.right),
@@ -661,12 +688,16 @@ export class ShadowCombatEngine {
       heavyKick: Boolean(packet.heavyKick),
       special: Boolean(packet.special),
       block: Boolean(packet.block),
+      dodge: Boolean(packet.dodge),
+      transform: Boolean(packet.transform),
       // Preserve buffered edge taps arriving between simulation ticks
       lightPressed: this.remoteInputState.lightPressed || Boolean(packet.lightPressed),
       heavyPressed: this.remoteInputState.heavyPressed || Boolean(packet.heavyPressed),
       kickPressed: this.remoteInputState.kickPressed || Boolean(packet.kickPressed),
       heavyKickPressed: this.remoteInputState.heavyKickPressed || Boolean(packet.heavyKickPressed),
       specialPressed: this.remoteInputState.specialPressed || Boolean(packet.specialPressed),
+      dodgePressed: this.remoteInputState.dodgePressed || Boolean(packet.dodgePressed),
+      transformPressed: this.remoteInputState.transformPressed || Boolean(packet.transformPressed),
       jumpPressed: this.remoteInputState.jumpPressed || Boolean(packet.jumpPressed),
       runDir: packet.runDir === -1 || packet.runDir === 1 ? packet.runDir : 0,
     };
@@ -684,6 +715,8 @@ export class ShadowCombatEngine {
     this.remoteInputState.kickPressed = false;
     this.remoteInputState.heavyKickPressed = false;
     this.remoteInputState.specialPressed = false;
+    this.remoteInputState.dodgePressed = false;
+    this.remoteInputState.transformPressed = false;
     this.remoteInputState.jumpPressed = false;
     return copy;
   }
@@ -710,14 +743,25 @@ export class ShadowCombatEngine {
       damageDealt: Math.round(f.damageDealt),
       sprinting: f.sprinting,
       auraAlpha: Math.round(f.auraAlpha * 100) / 100,
+      shadowFormTimer: Math.round(f.shadowFormTimer * 100) / 100,
     };
   }
 
-  private applyFighterSnapshot(target: FighterRuntime, snap: NetFighterSnapshot): void {
+  private applyFighterSnapshot(target: FighterRuntime, snap: NetFighterSnapshot, interpolate: boolean): void {
     const prevHp = target.hp;
     const prevParry = target.parryFlash;
-    target.x = snap.x;
-    target.y = snap.y;
+    const dx = snap.x - target.x;
+    const dy = snap.y - target.y;
+    // Snap immediately on round resets or large dashes; interpolate small movements smoothly
+    if (!interpolate || Math.hypot(dx, dy) > 110) {
+      target.x = snap.x;
+      target.y = snap.y;
+    }
+    if (target.side === 'player') {
+      this.netTargetPlayer = { x: snap.x, y: snap.y };
+    } else {
+      this.netTargetEnemy = { x: snap.x, y: snap.y };
+    }
     target.vx = snap.vx;
     target.vy = snap.vy;
     target.facing = snap.facing;
@@ -740,6 +784,9 @@ export class ShadowCombatEngine {
     target.damageDealt = snap.damageDealt;
     target.sprinting = snap.sprinting;
     target.auraAlpha = snap.auraAlpha;
+    if (typeof snap.shadowFormTimer === 'number') {
+      target.shadowFormTimer = snap.shadowFormTimer;
+    }
 
     if (snap.hp < prevHp) {
       this.spawnSparks(target.x, target.y + 84, 8, target.config.accentColor);
@@ -755,7 +802,13 @@ export class ShadowCombatEngine {
     if (this.matchConfig.mode !== 'online_mp' || this.matchConfig.onlineRole !== 'guest') return;
     if (this.demoMode) return;
 
+    // Discard out-of-order snapshots; allow sequence reset on rematch/new match
+    const isReset = snap.seq <= 5 && this.lastAppliedSnapshotSeq > 20;
+    if (!isReset && snap.seq <= this.lastAppliedSnapshotSeq) return;
+    this.lastAppliedSnapshotSeq = snap.seq;
+
     const prevPhase = this.phase;
+    const snapRoundChange = snap.round !== this.round || (prevPhase !== snap.phase && snap.phase === 'intro');
     this.phase = snap.phase;
     this.round = snap.round;
     this.timer = snap.timer;
@@ -763,8 +816,8 @@ export class ShadowCombatEngine {
     this.enemyRounds = snap.enemyRounds;
     this.bannerText = snap.bannerText;
     this.bannerSubtext = snap.bannerSubtext;
-    this.applyFighterSnapshot(this.player, snap.player);
-    this.applyFighterSnapshot(this.enemy, snap.enemy);
+    this.applyFighterSnapshot(this.player, snap.player, !snapRoundChange && snap.phase === 'fight');
+    this.applyFighterSnapshot(this.enemy, snap.enemy, !snapRoundChange && snap.phase === 'fight');
     this.projectiles = snap.projectiles.map((p) => ({ ...p }));
     this.summary = snap.summary;
 
@@ -784,7 +837,17 @@ export class ShadowCombatEngine {
   }
 
   private setupRound(freshMatch: boolean): void {
-    const pCfg = FIGHTERS[this.matchConfig.playerId];
+    const rawPCfg = FIGHTERS[this.matchConfig.playerId];
+    const activeSkinId = this.progress.fighterSkins?.[rawPCfg.id];
+    const activeSkin = activeSkinId ? rawPCfg.skins?.find((s) => s.id === activeSkinId) : undefined;
+    const pCfg = activeSkin
+      ? {
+          ...rawPCfg,
+          accentColor: activeSkin.accentColor,
+          secondaryGlow: activeSkin.secondaryGlow,
+          eyeColor: activeSkin.eyeColor,
+        }
+      : rawPCfg;
     const eCfg = FIGHTERS[this.matchConfig.enemyId];
 
     const secondWindBonus = this.progress.unlockedAbilities.includes('second_wind') ? 0.18 : 0;
@@ -817,8 +880,13 @@ export class ShadowCombatEngine {
       !isPvp && (this.matchConfig.difficulty === 'boss' || this.matchConfig.mode === 'boss');
     this.enemy.bossPhase = 1;
     this.enemy.aiAggression = this.matchConfig.enemyAggressionOverride ?? AI_PERSONALITIES[eCfg.id].aggression;
+    this.enemy.aiPersonalityOverride = this.matchConfig.enemyPersonalityOverride;
+    this.enemy.aiBlockSkillOverride = this.matchConfig.enemyBlockSkillOverride;
+    this.enemy.aiComboDriveOverride = this.matchConfig.enemyComboDriveOverride;
     if (this.enemy.isBossFighter) {
       this.enemy.auraAlpha = 0.55;
+    } else if (this.matchConfig.enemyIsElite) {
+      this.enemy.auraAlpha = 0.35;
     }
 
     this.projectiles = [];
@@ -847,12 +915,23 @@ export class ShadowCombatEngine {
         this.shake(0.28, 8);
       } else if (this.matchConfig.mode === 'survival') {
         const isBossWave = this.survivalWave % 3 === 0;
+        const isEliteWave = !isBossWave && (Boolean(this.matchConfig.enemyIsElite) || this.survivalWave % 5 === 0);
+        const isRewardWave = !isBossWave && this.survivalWave % 4 === 0;
         soundEngine.setMusicMode(isBossWave ? (this.matchConfig.bossMusicTheme ?? 'boss') : 'fight');
-        this.bannerText = isBossWave ? `Wave ${this.survivalWave} · Boss` : `Wave ${this.survivalWave}`;
+        this.bannerText = isBossWave
+          ? `Wave ${this.survivalWave} · Boss`
+          : isEliteWave
+          ? `Wave ${this.survivalWave} · Elite`
+          : isRewardWave
+          ? `Wave ${this.survivalWave} · Bonus`
+          : `Wave ${this.survivalWave}`;
         this.bannerSubtext = this.matchConfig.enemyNameOverride ?? eCfg.name;
         if (isBossWave) {
           soundEngine.playBossIntro();
           this.spawnPillar(this.enemy.x, this.matchConfig.enemySecondaryOverride ?? eCfg.secondaryGlow, 72);
+        } else if (isEliteWave) {
+          soundEngine.playGong();
+          this.spawnPillar(this.enemy.x, this.matchConfig.enemyAccentOverride ?? eCfg.accentColor, 48);
         } else {
           soundEngine.playGong();
         }
@@ -1071,6 +1150,13 @@ export class ShadowCombatEngine {
       maxCombo: 0,
       parries: 0,
       damageDealt: 0,
+      dodgeCount: 0,
+      shadowFormActivations: 0,
+      dodgeCooldown: 0,
+      dodgeDir: 1,
+      perfectDodgeAwarded: false,
+      shadowFormTimer: 0,
+      shadowFormDuration: 8.0,
       auraAlpha: 0,
     };
   }
@@ -1136,12 +1222,16 @@ export class ShadowCombatEngine {
     this.keyInput.kickPressed = false;
     this.keyInput.heavyKickPressed = false;
     this.keyInput.specialPressed = false;
+    this.keyInput.dodgePressed = false;
+    this.keyInput.transformPressed = false;
     this.keyInput.jumpPressed = false;
     this.touchInput.lightPressed = false;
     this.touchInput.heavyPressed = false;
     this.touchInput.kickPressed = false;
     this.touchInput.heavyKickPressed = false;
     this.touchInput.specialPressed = false;
+    this.touchInput.dodgePressed = false;
+    this.touchInput.transformPressed = false;
     this.touchInput.jumpPressed = false;
   }
 
@@ -1212,17 +1302,25 @@ export class ShadowCombatEngine {
       this.matchConfig.mode === 'online_mp' &&
       this.matchConfig.onlineRole === 'host';
 
-    // Online guest streams its own inputs to host & renders host-authoritative snapshots
+    const isOnlineDisconnected =
+      !this.demoMode &&
+      this.matchConfig.mode === 'online_mp' &&
+      this.phase !== 'match_end' &&
+      this.onlineConnectionPhase !== 'connected';
+
+    // Online guest streams its own inputs to host & smoothly interpolates host-authoritative snapshots
     if (isOnlineGuest) {
-      if (this.phase === 'fight') {
+      if (this.phase === 'fight' && !isOnlineDisconnected) {
         const localInput = this.getCombinedPlayerInput();
-        const inputKey = `${+localInput.left}${+localInput.right}${+localInput.up}${+localInput.down}${+localInput.light}${+localInput.heavy}${+localInput.kick}${+localInput.heavyKick}${+localInput.special}${+localInput.block}${localInput.runDir}`;
+        const inputKey = `${+localInput.left}${+localInput.right}${+localInput.up}${+localInput.down}${+localInput.light}${+localInput.heavy}${+localInput.kick}${+localInput.heavyKick}${+localInput.special}${+localInput.dodge}${+localInput.transform}${+localInput.block}${localInput.runDir}`;
         const hasEdge =
           localInput.lightPressed ||
           localInput.heavyPressed ||
           localInput.kickPressed ||
           localInput.heavyKickPressed ||
           localInput.specialPressed ||
+          localInput.dodgePressed ||
+          localInput.transformPressed ||
           localInput.jumpPressed;
         this.netSendTimer += dt;
         if (hasEdge || inputKey !== this.lastSentInputKey || this.netSendTimer >= 0.033) {
@@ -1239,7 +1337,25 @@ export class ShadowCombatEngine {
       } else {
         this.inputManager.getCombinedInput(this.globalTime);
       }
+
+      // Smooth frame-rate independent interpolation toward latest host snapshot
+      if (!isOnlineDisconnected) {
+        const lerpAlpha = Math.min(1, dt * 18);
+        if (this.netTargetPlayer) {
+          this.player.x += (this.netTargetPlayer.x - this.player.x) * lerpAlpha;
+          this.player.y += (this.netTargetPlayer.y - this.player.y) * lerpAlpha;
+        }
+        if (this.netTargetEnemy) {
+          this.enemy.x += (this.netTargetEnemy.x - this.enemy.x) * lerpAlpha;
+          this.enemy.y += (this.netTargetEnemy.y - this.enemy.y) * lerpAlpha;
+        }
+      }
       this.syncCharacterControllers();
+    } else if (isOnlineDisconnected) {
+      // Never advance round timer, deal hits, or declare a fake victory while peer is disconnected
+      this.remoteInputState = this.emptyInput();
+      this.inputManager.getCombinedInput(this.globalTime);
+      return;
     } else {
       // Phase timers
       if (!this.demoMode) {
@@ -1375,7 +1491,34 @@ export class ShadowCombatEngine {
       if (f.hitFlash > 0) f.hitFlash = Math.max(0, f.hitFlash - dt);
       if (f.parryFlash > 0) f.parryFlash = Math.max(0, f.parryFlash - dt);
       if (f.invulnTime > 0) f.invulnTime = Math.max(0, f.invulnTime - dt);
-      const auraFloor = f.isBossFighter && f.bossPhase >= 2 ? (f.bossPhase === 3 ? 0.52 : 0.28) : 0;
+      if (f.dodgeCooldown > 0) f.dodgeCooldown = Math.max(0, f.dodgeCooldown - dt);
+      if (f.shadowFormTimer > 0) {
+        f.shadowFormTimer = Math.max(0, f.shadowFormTimer - dt);
+        f.energy = Math.max(0, (f.shadowFormTimer / f.shadowFormDuration) * f.maxEnergy);
+        if (this.progress.graphicsQuality !== 'low' && Math.random() < dt * 18) {
+          this.particles.push({
+            x: f.x + (Math.random() - 0.5) * 44,
+            y: f.y + 18 + Math.random() * 88,
+            vx: (Math.random() - 0.5) * 35,
+            vy: 65 + Math.random() * 85,
+            size: 2.5 + Math.random() * 3,
+            color: Math.random() < 0.5 ? '#c87cff' : f.config.accentColor,
+            alpha: 0.9,
+            life: 0.34,
+            maxLife: 0.34,
+            gravity: -18,
+            kind: 'ember',
+          });
+        }
+      }
+      const auraFloor =
+        f.shadowFormTimer > 0
+          ? 0.85
+          : f.isBossFighter && f.bossPhase >= 2
+          ? f.bossPhase === 3
+            ? 0.52
+            : 0.28
+          : 0;
       if (f.auraAlpha > auraFloor) {
         f.auraAlpha = Math.max(auraFloor, f.auraAlpha - dt * 1.4);
       } else if (auraFloor > 0) {
@@ -1394,26 +1537,35 @@ export class ShadowCombatEngine {
       // Update smooth skeletal pose interpolation
       updateFighterPose(f, this.globalTime, dt);
 
-      // Spawn motion afterimages when running, dashing, or executing Special Attacks
+      // Spawn motion afterimages when running, dodging, in Shadow Form, or executing Special Attacks
       const fastMove =
         this.progress.graphicsQuality !== 'low' &&
         (f.action === 'run' ||
+          f.action === 'dodge' ||
           f.action === 'special' ||
+          f.shadowFormTimer > 0 ||
           (f.action === 'heavy' && Math.abs(f.vx) > 150) ||
           Math.abs(f.vx) > 420);
       f.afterimageTimer -= dt;
       if (fastMove && f.poseState && f.afterimageTimer <= 0) {
         const qualityMult = this.progress.graphicsQuality === 'medium' ? 1.8 : 1;
-        f.afterimageTimer = (f.action === 'special' ? 0.04 : 0.06) * qualityMult;
+        f.afterimageTimer =
+          (f.action === 'special' || f.action === 'dodge' ? 0.036 : f.shadowFormTimer > 0 ? 0.075 : 0.06) *
+          qualityMult;
         f.afterimages.push({
           x: f.x,
           y: f.y,
           facing: f.facing,
-          alpha: f.action === 'special' ? 0.72 : 0.42,
-          color: f.action === 'special' ? f.config.secondaryGlow : f.config.accentColor,
+          alpha: f.action === 'special' || f.action === 'dodge' ? 0.78 : f.shadowFormTimer > 0 ? 0.56 : 0.42,
+          color:
+            f.shadowFormTimer > 0
+              ? '#b86cff'
+              : f.action === 'special'
+              ? f.config.secondaryGlow
+              : f.config.accentColor,
           pose: { ...f.poseState },
         });
-        if (f.afterimages.length > 6) f.afterimages.shift();
+        if (f.afterimages.length > 7) f.afterimages.shift();
       }
       f.afterimages.forEach((img) => (img.alpha -= dt * 3.1));
       f.afterimages = f.afterimages.filter((img) => img.alpha > 0.04);
@@ -1480,10 +1632,19 @@ export class ShadowCombatEngine {
     } else if (f.action === 'getup') {
       f.vx = 0;
       if (f.actionTime >= 0.32) this.setAction(f, 'idle');
+    } else if (f.action === 'dodge') {
+      const formBoost = f.shadowFormTimer > 0 ? 1.2 : 1;
+      const dashSpeed = f.config.stats.speed * f.speedMultiplier * 2.15 * formBoost;
+      f.vx = f.dodgeDir * dashSpeed * Math.max(0.28, 1 - f.actionTime * 2.4);
+      if (f.actionTime >= 0.26) {
+        this.setAction(f, 'idle');
+      }
     } else if (f.action === 'land') {
       f.vx *= Math.pow(0.02, dt);
       // Allow responsive instant cancel out of landing squash
-      if (input.specialPressed && f.energy >= f.maxEnergy) {
+      if (input.transformPressed && f.energy >= f.maxEnergy && f.shadowFormTimer <= 0) {
+        this.activateShadowForm(f, opp);
+      } else if (input.specialPressed && f.energy >= f.maxEnergy) {
         f.energy = 0;
         f.auraAlpha = 1;
         this.startAttack(f, 'special');
@@ -1494,6 +1655,8 @@ export class ShadowCombatEngine {
         this.spawnCallout(f.x, 145, f.config.specialName, f.config.accentColor, 1.15);
         this.spawnRing(f.x, 64, 48, f.config.accentColor);
         if (!this.demoMode) soundEngine.playSpecial();
+      } else if (input.dodgePressed && f.dodgeCooldown <= 0) {
+        this.startDodge(f, input);
       } else if (input.lightPressed) {
         this.startAttack(f, input.down ? 'crouch_light' : 'light1');
       } else if (input.kickPressed) {
@@ -1509,18 +1672,71 @@ export class ShadowCombatEngine {
       }
     } else if (this.isAttackAction(f.action)) {
       const spec = ATTACK_SPECS[f.action];
-      const atkSpd = Math.max(0.75, Math.min(1.5, f.attackSpeedMultiplier || 1));
+      const formAtkBoost = f.shadowFormTimer > 0 ? 1.2 : 1;
+      const atkSpd = Math.max(0.75, Math.min(1.75, (f.attackSpeedMultiplier || 1) * formAtkBoost));
       const total = (spec.startup + spec.active + spec.recovery) / atkSpd;
       const effStartup = spec.startup / atkSpd;
       const effActive = spec.active / atkSpd;
-      // Allow fluid martial-arts combo chaining (J -> J -> J, J -> U, U -> I, J -> K)!
+
+      // Super cancel out of light/kick chains!
       if (
-        (input.lightPressed || input.kickPressed || input.heavyKickPressed) &&
+        input.specialPressed &&
+        f.energy >= f.maxEnergy &&
+        f.y <= 0 &&
+        (f.action === 'light1' || f.action === 'light2' || f.action === 'kick') &&
+        f.actionTime >= effStartup + effActive * 0.5
+      ) {
+        f.energy = 0;
+        f.auraAlpha = 1;
+        this.startAttack(f, 'special');
+        this.flashColor = f.config.accentColor;
+        this.flashAlpha = 0.38;
+        this.hitstop = 0.09;
+        this.shake(0.24, 9);
+        this.spawnCallout(f.x, 145, f.equippedSpecialName || f.config.specialName, f.config.accentColor, 1.15);
+        this.spawnRing(f.x, 64, 48, f.config.accentColor);
+        if (!this.demoMode) soundEngine.playSpecial();
+        return;
+      }
+
+      // Dodge-cancel light attack recovery for fluid martial arts feel!
+      if (
+        input.dodgePressed &&
+        f.dodgeCooldown <= 0 &&
+        f.y <= 0 &&
+        (f.action === 'light1' || f.action === 'light2' || f.action === 'kick' || f.action === 'crouch_light') &&
+        f.actionTime >= effStartup + effActive
+      ) {
+        this.startDodge(f, input);
+        return;
+      }
+
+      // Jump-cancel on hit for aerial combos (J -> J -> W -> J -> K)!
+      if (
+        input.jumpPressed &&
+        f.hitConfirmed &&
+        f.y <= 0 &&
+        (f.action === 'light1' || f.action === 'light2' || f.action === 'kick') &&
+        f.actionTime >= effStartup + effActive * 0.7
+      ) {
+        const moveDir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+        f.vy = JUMP_VELOCITY;
+        f.vx = moveDir * f.config.stats.speed * f.speedMultiplier * (f.shadowFormTimer > 0 ? 1.2 : 0.95);
+        this.setAction(f, 'jump');
+        this.spawnDust(f.x, 0, 7);
+        if (!this.demoMode) soundEngine.playJump();
+        return;
+      }
+
+      // Expanded martial-arts combo chaining: J->J->J, J->K (launcher), J->S+K (sweep), J->U->I!
+      if (
+        (input.lightPressed || input.kickPressed || input.heavyKickPressed || input.heavyPressed) &&
         (f.action === 'light1' || f.action === 'light2' || f.action === 'kick') &&
         f.actionTime >= effStartup * 0.85
       ) {
         f.comboBuffer = true;
         if (input.heavyKickPressed) f.pendingComboAction = 'heavy_kick';
+        else if (input.heavyPressed) f.pendingComboAction = input.down ? 'crouch_heavy' : 'heavy';
         else if (input.kickPressed) f.pendingComboAction = f.action === 'kick' ? 'heavy_kick' : 'kick';
         else if (f.action === 'light1') f.pendingComboAction = 'light2';
         else if (f.action === 'light2') f.pendingComboAction = 'light3';
@@ -1563,8 +1779,12 @@ export class ShadowCombatEngine {
       }
       f.wasBlocking = input.block;
 
+      // Priority 0: Shadow Transformation (Awakened Shadow Form at 100% energy!)
+      if (input.transformPressed && f.energy >= f.maxEnergy && f.shadowFormTimer <= 0 && isGrounded) {
+        this.activateShadowForm(f, opp);
+      }
       // Priority 1: Special Attack
-      if (input.specialPressed && f.energy >= f.maxEnergy && isGrounded) {
+      else if (input.specialPressed && f.energy >= f.maxEnergy && isGrounded) {
         f.energy = 0;
         f.auraAlpha = 1;
         this.startAttack(f, 'special');
@@ -1581,6 +1801,10 @@ export class ShadowCombatEngine {
         );
         this.spawnRing(f.x, 64, 48, f.config.accentColor);
         if (!this.demoMode) soundEngine.playSpecial();
+      }
+      // Priority 1b: Shadow Dodge (i-frame dash!)
+      else if (input.dodgePressed && f.dodgeCooldown <= 0 && isGrounded) {
+        this.startDodge(f, input);
       }
       // Priority 2: Light Attack
       else if (input.lightPressed) {
@@ -1610,8 +1834,9 @@ export class ShadowCombatEngine {
       }
       // Priority 5: Jump
       else if (input.jumpPressed && isGrounded) {
+        const formSpd = f.shadowFormTimer > 0 ? 1.22 : 1;
         f.vy = JUMP_VELOCITY;
-        f.vx = moveDir * f.config.stats.speed * f.speedMultiplier * 0.95;
+        f.vx = moveDir * f.config.stats.speed * f.speedMultiplier * formSpd * 0.95;
         this.setAction(f, 'jump');
         this.spawnDust(f.x, 0, 7);
         if (!this.demoMode) soundEngine.playJump();
@@ -1624,7 +1849,7 @@ export class ShadowCombatEngine {
       // Priority 7: Walk / Run
       else if (moveDir !== 0) {
         const sprinting = input.runDir === moveDir && isGrounded;
-        const speedMult = sprinting ? 1.52 : moveDir === f.facing ? 1.0 : 0.78;
+        const speedMult = (sprinting ? 1.52 : moveDir === f.facing ? 1.0 : 0.78) * (f.shadowFormTimer > 0 ? 1.22 : 1);
         f.vx = moveDir * f.config.stats.speed * f.speedMultiplier * speedMult;
         if (isGrounded) {
           if (sprinting) this.setAction(f, 'run');
@@ -1695,6 +1920,53 @@ export class ShadowCombatEngine {
     }
   }
 
+  private startDodge(f: FighterRuntime, input: InputState): void {
+    const moveDir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    f.dodgeDir = moveDir !== 0 ? (moveDir > 0 ? 1 : -1) : (-f.facing as 1 | -1);
+    f.dodgeCooldown = 0.65;
+    f.invulnTime = Math.max(f.invulnTime, 0.24);
+    f.perfectDodgeAwarded = false;
+    f.dodgeCount += 1;
+    this.setAction(f, 'dodge');
+    this.spawnDust(f.x, 0, 9);
+    this.spawnRing(f.x, 42, 34, f.shadowFormTimer > 0 ? '#c87cff' : '#7ce6ff');
+    if (!this.demoMode) soundEngine.playDodge();
+  }
+
+  private activateShadowForm(f: FighterRuntime, opp: FighterRuntime): void {
+    f.shadowFormTimer = f.shadowFormDuration;
+    f.shadowFormActivations += 1;
+    f.auraAlpha = 1;
+    f.invulnTime = Math.max(f.invulnTime, 0.38);
+    this.flashColor = '#a855f7';
+    this.flashAlpha = 0.34;
+    this.hitstop = 0.1;
+    if (!this.demoMode) this.slowMoTimer = Math.max(this.slowMoTimer, 0.26);
+    this.shake(0.3, 12);
+    this.spawnPillar(f.x, '#b86cff', 72);
+    this.spawnRing(f.x, 66, 98, '#e8b8ff');
+    this.spawnLightningStar(f.x, 76, 86, f.config.accentColor);
+    this.spawnCallout(f.x, 158, f.isBossFighter ? 'AWAKENED!' : 'SHADOW FORM!', '#e8b8ff', 1.32);
+    if (!this.demoMode) soundEngine.playTransform();
+    // Shockwave pushback if opponent stands right next to the awakening burst
+    const dist = Math.abs(opp.x - f.x);
+    if (dist < 175 && opp.action !== 'knockdown' && opp.invulnTime <= 0) {
+      const pushDir = opp.x >= f.x ? 1 : -1;
+      opp.vx = pushDir * 360;
+      this.setAction(opp, 'hitstun');
+      this.spawnSparks(opp.x, 62, 12, '#e8b8ff');
+    }
+  }
+
+  private awardPerfectDodge(defender: FighterRuntime): void {
+    if (defender.perfectDodgeAwarded) return;
+    defender.perfectDodgeAwarded = true;
+    defender.energy = Math.min(defender.maxEnergy, defender.energy + 12 * defender.energyMultiplier);
+    if (!this.demoMode) this.slowMoTimer = Math.max(this.slowMoTimer, 0.09);
+    this.spawnRing(defender.x, 56, 46, '#7ce6ff');
+    this.spawnCallout(defender.x, 132, 'DODGE!', '#7ce6ff', 1.1);
+  }
+
   private startAttack(f: FighterRuntime, attack: FighterAction): void {
     this.setAction(f, attack);
     const isHeavy =
@@ -1714,14 +1986,21 @@ export class ShadowCombatEngine {
 
   private checkAttackHit(attacker: FighterRuntime, defender: FighterRuntime): void {
     if (!this.isAttackAction(attacker.action) || attacker.hitConfirmed) return;
-    if (defender.invulnTime > 0 || defender.action === 'knockdown' || defender.action === 'defeat') return;
+    if (defender.action === 'knockdown' || defender.action === 'defeat') return;
 
     const spec = ATTACK_SPECS[attacker.action];
-    const atkSpd = Math.max(0.75, Math.min(1.5, attacker.attackSpeedMultiplier || 1));
+    const formAtkBoost = attacker.shadowFormTimer > 0 ? 1.2 : 1;
+    const atkSpd = Math.max(0.75, Math.min(1.75, (attacker.attackSpeedMultiplier || 1) * formAtkBoost));
     if (attacker.actionTime < spec.startup / atkSpd || attacker.actionTime > (spec.startup + spec.active) / atkSpd) return;
 
     const hit = this.collisionSystem.checkMeleeHit(attacker, defender, spec);
     if (!hit.connected) return;
+
+    if (defender.action === 'dodge' && defender.invulnTime > 0) {
+      this.awardPerfectDodge(defender);
+      return;
+    }
+    if (defender.invulnTime > 0) return;
 
     attacker.hitConfirmed = true;
     this.applyHit(
@@ -1747,9 +2026,13 @@ export class ShadowCombatEngine {
     const f = attacker.facing;
     const dmg = Math.round(30 * attacker.powerMultiplier * attacker.specialMultiplier);
 
-    // If player has an equipped shop weapon, fire its distinct special ability!
-    if (attacker.equippedSpecialKind) {
-      const sk = attacker.equippedSpecialKind;
+    // If player has an equipped shop weapon (or fighter is one of the 12 expanded warriors), fire its distinct special ability!
+    const sk =
+      attacker.equippedSpecialKind ??
+      (id !== 'kaelen' && id !== 'sora' && id !== 'bram' && id !== 'veyra' && id !== 'draven' && id !== 'malakor'
+        ? attacker.config.specialKind
+        : undefined);
+    if (sk) {
       const accent = attacker.config.accentColor;
       const secondary = attacker.config.secondaryGlow;
       if (sk === 'crescent') {
@@ -2061,11 +2344,16 @@ export class ShadowCombatEngine {
     attacker.comboCount += 1;
     attacker.comboTimer = 1.65;
     attacker.maxCombo = Math.max(attacker.maxCombo, attacker.comboCount);
-    const defenderDefenseFrac = Math.max(0, Math.min(0.62, 1 - 1 / Math.max(1, defender.defenseMultiplier)));
+    const attackerFormMult = attacker.shadowFormTimer > 0 ? 1.32 : 1;
+    const defenderFormBonus = defender.shadowFormTimer > 0 ? 0.15 : 0;
+    const defenderDefenseFrac = Math.max(
+      0,
+      Math.min(0.68, 1 - 1 / Math.max(1, defender.defenseMultiplier) + defenderFormBonus)
+    );
     const calc = this.combatSystem.calculateDamage({
       baseDamage,
       chipDamage,
-      attackerPower: attacker.powerMultiplier,
+      attackerPower: attacker.powerMultiplier * attackerFormMult,
       defenderDefense: defenderDefenseFrac,
       defenderComboCount: attacker.comboCount,
       isBlocked: false,
@@ -2077,8 +2365,32 @@ export class ShadowCombatEngine {
 
     defender.hp = Math.max(0, defender.hp - damage);
     attacker.damageDealt += damage;
-    attacker.energy = Math.min(attacker.maxEnergy, attacker.energy + energyGain * attacker.energyMultiplier * (isCrit ? 1.25 : 1));
-    defender.energy = Math.min(defender.maxEnergy, defender.energy + energyGain * 0.6 * defender.energyMultiplier);
+    // Shadow Form lifesteal rewards aggressive combo pressure!
+    if (attacker.shadowFormTimer > 0 && attacker.hp > 0) {
+      attacker.hp = Math.min(attacker.maxHp, attacker.hp + 2);
+    }
+    if (attacker.shadowFormTimer <= 0) {
+      attacker.energy = Math.min(
+        attacker.maxEnergy,
+        attacker.energy + energyGain * attacker.energyMultiplier * (isCrit ? 1.25 : 1)
+      );
+    }
+    if (defender.shadowFormTimer <= 0) {
+      defender.energy = Math.min(
+        defender.maxEnergy,
+        defender.energy + energyGain * 0.6 * defender.energyMultiplier
+      );
+    }
+
+    // Combo Tier milestone callouts!
+    const cc = attacker.comboCount;
+    if (cc === 4 || cc === 6 || cc === 8 || cc === 10) {
+      const label =
+        cc >= 10 ? 'GODLIKE!' : cc >= 8 ? 'SHADOW MASTER!' : cc >= 6 ? 'BRUTAL!' : 'SAVAGE!';
+      const col = cc >= 10 ? '#ff6eff' : cc >= 8 ? '#ffe484' : cc >= 6 ? '#ff7b6b' : '#7ce6ff';
+      this.spawnCallout(attacker.x, 168, label, col, cc >= 8 ? 1.32 : 1.16);
+      if (!this.demoMode) soundEngine.playComboTier(cc);
+    }
 
     // Boss multi-phase escalation (Phase II at 65% HP, Final Phase at 30% HP)
     if (defender.side === 'enemy' && defender.hp > 0 && evaluateBossPhase(defender)) {
@@ -2167,25 +2479,25 @@ export class ShadowCombatEngine {
       if (!p.hit) {
         const target = p.ownerSide === 'player' ? this.enemy : this.player;
         const owner = p.ownerSide === 'player' ? this.player : this.enemy;
-        if (
-          target.invulnTime <= 0 &&
-          target.action !== 'knockdown' &&
-          this.collisionSystem.checkProjectileHit(p, target)
-        ) {
-          p.hit = true;
-          p.life = 0.05;
-          this.applyHit(
-            owner,
-            target,
-            p.damage / Math.max(0.5, owner.powerMultiplier),
-            12,
-            440,
-            260,
-            p.kind === 'shockwave' ? 'low' : 'mid',
-            true,
-            0,
-            true
-          );
+        if (target.action !== 'knockdown' && this.collisionSystem.checkProjectileHit(p, target)) {
+          if (target.action === 'dodge' && target.invulnTime > 0) {
+            this.awardPerfectDodge(target);
+          } else if (target.invulnTime <= 0) {
+            p.hit = true;
+            p.life = 0.05;
+            this.applyHit(
+              owner,
+              target,
+              p.damage / Math.max(0.5, owner.powerMultiplier),
+              12,
+              440,
+              260,
+              p.kind === 'shockwave' ? 'low' : 'mid',
+              true,
+              0,
+              true
+            );
+          }
         }
       }
     }
@@ -2239,13 +2551,17 @@ export class ShadowCombatEngine {
         this.arenaRunMaxCombo = Math.max(this.arenaRunMaxCombo, this.player.maxCombo);
         this.arenaRunParries += this.player.parries;
         const clearedBoss = this.survivalWave % 3 === 0;
+        const clearedRewardWave = !clearedBoss && this.survivalWave % 4 === 0;
         this.survivalScore += clearedBoss
           ? 420 + this.survivalWave * 75
+          : clearedRewardWave
+          ? 280 + this.survivalWave * 55
           : 160 + this.survivalWave * 45;
 
-        // Next Endless Arena Wave — cycles through all 32 unique enemies & 12 bosses!
+        // Next Endless Arena Wave — cycles through all 60 unique enemies & 16 bosses!
         this.survivalWave += 1;
         const isBossWave = this.survivalWave % 3 === 0;
+        const isEliteWave = !isBossWave && this.survivalWave % 5 === 0;
 
         if (isBossWave) {
           const bossIdx = (Math.floor(this.survivalWave / 3) - 1) % BOSS_ENCOUNTERS.length;
@@ -2259,19 +2575,26 @@ export class ShadowCombatEngine {
           this.matchConfig.enemyHeadgearOverride = boss.headgearOverride;
           this.matchConfig.enemyAccentOverride = boss.accentOverride;
           this.matchConfig.enemySecondaryOverride = boss.secondaryOverride;
+          this.matchConfig.enemyEyeOverride = boss.eyeOverride;
           this.matchConfig.enemyHeightOverride = boss.heightOverride;
           this.matchConfig.enemyBulkOverride = boss.bulkOverride;
           this.matchConfig.enemySpeedScale = 1;
           this.matchConfig.enemyDefenseScale = 1;
           this.matchConfig.enemyAggressionOverride = undefined;
+          this.matchConfig.enemyPersonalityOverride = undefined;
+          this.matchConfig.enemyBlockSkillOverride = undefined;
+          this.matchConfig.enemyComboDriveOverride = undefined;
+          this.matchConfig.enemyIsElite = false;
           this.matchConfig.arenaId = boss.arenaId;
           this.matchConfig.difficulty = 'boss';
           this.matchConfig.enemyHpScale = 1.05 + this.survivalWave * 0.08;
           this.matchConfig.enemyPowerScale = 0.96 + this.survivalWave * 0.06;
         } else {
-          const tpl = ENEMY_ROSTER[(this.survivalWave - 1) % ENEMY_ROSTER.length];
+          const pool = SURVIVAL_ENEMY_ORDER.length > 0 ? SURVIVAL_ENEMY_ORDER : ENEMY_ROSTER;
+          const tpl = pool[(this.survivalWave - 1) % pool.length];
+          const eliteMult = isEliteWave ? 1.15 : 1;
           this.matchConfig.enemyId = tpl.baseArchetype;
-          this.matchConfig.enemyNameOverride = tpl.name;
+          this.matchConfig.enemyNameOverride = isEliteWave && !tpl.isElite ? `Elite ${tpl.name}` : tpl.name;
           this.matchConfig.enemyTitleOverride = tpl.title;
           this.matchConfig.enemyTemplateId = tpl.id;
           this.matchConfig.bossMusicTheme = undefined;
@@ -2285,11 +2608,15 @@ export class ShadowCombatEngine {
           this.matchConfig.enemySpeedScale = tpl.speedScale;
           this.matchConfig.enemyDefenseScale = tpl.defenseScale;
           this.matchConfig.enemyAggressionOverride = tpl.aiAggression;
+          this.matchConfig.enemyPersonalityOverride = tpl.aiPersonality;
+          this.matchConfig.enemyBlockSkillOverride = tpl.blockSkill;
+          this.matchConfig.enemyComboDriveOverride = tpl.comboDrive;
+          this.matchConfig.enemyIsElite = isEliteWave || Boolean(tpl.isElite);
           this.matchConfig.arenaId = tpl.arenaId;
-          this.matchConfig.enemyHpScale = tpl.hpScale * (0.85 + this.survivalWave * 0.08);
-          this.matchConfig.enemyPowerScale = tpl.powerScale * (0.8 + this.survivalWave * 0.06);
+          this.matchConfig.enemyHpScale = tpl.hpScale * eliteMult * (0.85 + this.survivalWave * 0.075);
+          this.matchConfig.enemyPowerScale = tpl.powerScale * eliteMult * (0.8 + this.survivalWave * 0.055);
           this.matchConfig.difficulty =
-            this.survivalWave >= 8
+            this.survivalWave >= 8 || isEliteWave
               ? 'hard'
               : this.survivalWave >= 4
               ? 'normal'
@@ -2436,6 +2763,8 @@ export class ShadowCombatEngine {
       roundsLost: this.enemyRounds,
       maxCombo: totalMaxCombo,
       parries: totalParries,
+      dodges: this.player.dodgeCount,
+      shadowForms: this.player.shadowFormActivations,
       waveReached: isArena ? this.survivalWave : undefined,
       wavesCleared,
       arenaScore: isArena ? this.survivalScore : undefined,
@@ -2830,6 +3159,7 @@ export class ShadowCombatEngine {
       forgotten_village: { id, name: 'Forgotten Village', subtitle: '', lore: '', unlockCost: 0, unlockHint: '', ambientColor: '#121820', rimLightColor: '#f0cc8e', groundColor: '#0b0e14', fogColor: 'rgba(182,198,212,0.18)', particleType: 'rain' as const },
       underground_arena: { id, name: 'Dark Underground Arena', subtitle: '', lore: '', unlockCost: 0, unlockHint: '', ambientColor: '#1a1210', rimLightColor: '#ffad5e', groundColor: '#0d0908', fogColor: 'rgba(240,145,72,0.16)', particleType: 'embers' as const },
       moonlit_battlefield: { id, name: 'Moonlit Battlefield', subtitle: '', lore: '', unlockCost: 0, unlockHint: '', ambientColor: '#1a1620', rimLightColor: '#e8b6bc', groundColor: '#0d0b10', fogColor: 'rgba(218,200,210,0.18)', particleType: 'petals' as const },
+      dragon_sanctuary: { id, name: 'Dragon Sanctuary', subtitle: '', lore: '', unlockCost: 0, unlockHint: '', ambientColor: '#241410', rimLightColor: '#ffb85c', groundColor: '#120a08', fogColor: 'rgba(255,168,86,0.18)', particleType: 'embers' as const },
       final_shadow: { id, name: "Shadow Emperor's Palace", subtitle: '', lore: '', unlockCost: 0, unlockHint: '', ambientColor: '#130f1e', rimLightColor: '#e2ccff', groundColor: '#09070d', fogColor: 'rgba(188,142,255,0.18)', particleType: 'void_sparks' as const },
     };
     return map[id] ?? map.ancient_temple;
@@ -2854,6 +3184,9 @@ export class ShadowCombatEngine {
       playerMaxEnergy: this.player.maxEnergy,
       playerRounds: this.playerRounds,
       playerCombo: this.player.comboCount,
+      playerShadowFormTimer: this.player.shadowFormTimer,
+      playerShadowFormMax: this.player.shadowFormDuration,
+      playerDodgeReady: this.player.dodgeCooldown <= 0,
       enemyName: this.matchConfig.enemyNameOverride ?? this.enemy.config.name,
       enemyTitle: this.enemy.config.title,
       enemyId: this.enemy.config.id,
@@ -2865,6 +3198,8 @@ export class ShadowCombatEngine {
       enemyMaxEnergy: this.enemy.maxEnergy,
       enemyRounds: this.enemyRounds,
       enemyCombo: this.enemy.comboCount,
+      enemyShadowFormTimer: this.enemy.shadowFormTimer,
+      enemyShadowFormMax: this.enemy.shadowFormDuration,
       bannerText: this.bannerText,
       bannerSubtext: this.bannerSubtext,
       survivalWave: this.survivalWave,
@@ -2873,7 +3208,9 @@ export class ShadowCombatEngine {
       trainingInfiniteHp: this.trainingInfiniteHp,
       trainingInfiniteEnergy: this.trainingInfiniteEnergy,
       trainingDifficulty: this.trainingDifficulty,
-      enemyArchetypeLabel: AI_PERSONALITIES[this.enemy.config.id].label,
+      enemyArchetypeLabel: this.enemy.aiPersonalityOverride
+        ? `${ENEMY_PERSONALITY_PROFILES[this.enemy.aiPersonalityOverride].label}${this.matchConfig.enemyIsElite ? ' · Elite' : ''}`
+        : AI_PERSONALITIES[this.enemy.config.id].label,
       aiDifficultyLabel: this.enemy.aiDifficulty,
       bossPhase: this.enemy.bossPhase,
       isBossFight: this.enemy.isBossFighter,

@@ -1,10 +1,12 @@
 import { useRef, useState } from 'react';
-import { Footprints, Shield, Sparkles, Sword, Zap } from 'lucide-react';
+import { Flame, Footprints, Shield, Sparkles, Sword, Wind, Zap } from 'lucide-react';
 import { InputState } from '../game/types';
 
 interface TouchControlsProps {
   onControl: (control: keyof InputState, pressed: boolean) => void;
   specialReady: boolean;
+  shadowFormActive?: boolean;
+  dodgeReady?: boolean;
   accentColor: string;
 }
 
@@ -52,7 +54,13 @@ function TouchBtn({
   );
 }
 
-export function TouchControls({ onControl, specialReady, accentColor }: TouchControlsProps) {
+export function TouchControls({
+  onControl,
+  specialReady,
+  shadowFormActive = false,
+  dodgeReady = true,
+  accentColor,
+}: TouchControlsProps) {
   const padRef = useRef<HTMLDivElement>(null);
   const activeDirs = useRef<{ left: boolean; right: boolean; up: boolean; down: boolean }>({
     left: false,
@@ -150,13 +158,30 @@ export function TouchControls({ onControl, specialReady, accentColor }: TouchCon
       </div>
 
       {/* Right: Engraved Circular Martial-Arts Action Cluster */}
-      <div className="pointer-events-auto relative h-[160px] w-[184px] min-[410px]:h-[176px] min-[410px]:w-[208px] sm:h-[188px] sm:w-[224px]">
+      <div className="pointer-events-auto relative h-[168px] w-[202px] min-[410px]:h-[186px] min-[410px]:w-[228px] sm:h-[196px] sm:w-[244px]">
+        {/* Shadow Transformation (Awaken Form) */}
+        <TouchBtn
+          control="transform"
+          onControl={onControl}
+          label="Shadow Form"
+          className={`absolute top-1 left-2 min-[410px]:left-3 h-[44px] w-[44px] min-[410px]:h-[48px] min-[410px]:w-[48px] backdrop-blur-sm shadow-[0_6px_18px_rgba(0,0,0,0.65)] ${
+            shadowFormActive
+              ? 'border-[#f5d0fe] bg-[#9333ea] text-white animate-pulse shadow-[0_0_24px_rgba(168,85,247,0.95)]'
+              : specialReady
+              ? 'border-[#e8b8ff] bg-[#581c87]/90 text-[#f5d0fe] animate-ready-shimmer shadow-[0_0_22px_rgba(168,85,247,0.85)]'
+              : 'bg-[#0a080c]/68 border-[#a855f7]/30 text-white/40'
+          }`}
+        >
+          <Flame className="w-4 h-4" />
+          <span className="text-[6.5px] font-bold tracking-wider">FORM</span>
+        </TouchBtn>
+
         {/* Special (top glowing seal) */}
         <TouchBtn
           control="special"
           onControl={onControl}
           label="Special Attack"
-          className={`absolute top-1 left-[58px] min-[410px]:left-[68px] sm:left-[76px] h-[48px] w-[48px] min-[410px]:h-[52px] min-[410px]:w-[52px] backdrop-blur-sm shadow-[0_6px_18px_rgba(0,0,0,0.65)] ${
+          className={`absolute top-0 left-[62px] min-[410px]:left-[72px] sm:left-[82px] h-[48px] w-[48px] min-[410px]:h-[52px] min-[410px]:w-[52px] backdrop-blur-sm shadow-[0_6px_18px_rgba(0,0,0,0.65)] ${
             specialReady
               ? 'border-[#fff2c2] text-[#0a090c] animate-ready-shimmer shadow-[0_0_26px_rgba(242,207,132,0.92)]'
               : 'bg-[#0a080c]/68 border-[#d4a24c]/30 text-white/45'
@@ -167,12 +192,27 @@ export function TouchControls({ onControl, specialReady, accentColor }: TouchCon
           <span className="text-[7px] font-bold tracking-wider">SP</span>
         </TouchBtn>
 
+        {/* Shadow Dodge */}
+        <TouchBtn
+          control="dodge"
+          onControl={onControl}
+          label="Shadow Dodge"
+          className={`absolute bottom-[60px] left-0 min-[410px]:bottom-[66px] h-[44px] w-[44px] min-[410px]:h-[48px] min-[410px]:w-[48px] backdrop-blur-sm shadow-[0_6px_18px_rgba(0,0,0,0.65)] ${
+            dodgeReady
+              ? 'bg-[#0e1f2c]/84 border-[#7ce6ff]/78 text-[#d4f5ff] active:bg-[#1a3a52]'
+              : 'bg-[#0a080c]/58 border-[#7ce6ff]/25 text-white/35'
+          }`}
+        >
+          <Wind className="w-4 h-4" />
+          <span className="text-[6.5px] font-bold tracking-wider">DODGE</span>
+        </TouchBtn>
+
         {/* Block */}
         <TouchBtn
           control="block"
           onControl={onControl}
           label="Block"
-          className="absolute bottom-[58px] left-1.5 min-[410px]:bottom-[64px] h-[48px] w-[48px] min-[410px]:h-[52px] min-[410px]:w-[52px] bg-[#0c0d14]/76 border-[#b7c4d8]/55 text-[#eef3fb] active:bg-white/25 backdrop-blur-sm shadow-[0_6px_18px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.2)]"
+          className="absolute bottom-[60px] left-[50px] min-[410px]:bottom-[66px] min-[410px]:left-[56px] h-[46px] w-[46px] min-[410px]:h-[50px] min-[410px]:w-[50px] bg-[#0c0d14]/76 border-[#b7c4d8]/55 text-[#eef3fb] active:bg-white/25 backdrop-blur-sm shadow-[0_6px_18px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.2)]"
         >
           <Shield className="w-4 h-4" />
           <span className="text-[7px] font-bold tracking-wider">BLK</span>
@@ -183,7 +223,7 @@ export function TouchControls({ onControl, specialReady, accentColor }: TouchCon
           control="heavyKick"
           onControl={onControl}
           label="Heavy Kick"
-          className="absolute top-6 right-12 min-[410px]:top-7 min-[410px]:right-14 h-[46px] w-[46px] min-[410px]:h-[50px] min-[410px]:w-[50px] bg-[#102430]/82 border-[#64d4ff]/78 text-[#d4f5ff] active:bg-[#1e3f52] backdrop-blur-sm shadow-[0_6px_18px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(160,235,255,0.25)]"
+          className="absolute top-6 right-12 min-[410px]:top-7 min-[410px]:right-14 h-[44px] w-[44px] min-[410px]:h-[48px] min-[410px]:w-[48px] bg-[#102430]/82 border-[#64d4ff]/78 text-[#d4f5ff] active:bg-[#1e3f52] backdrop-blur-sm shadow-[0_6px_18px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(160,235,255,0.25)]"
         >
           <Footprints className="w-4 h-4" />
           <span className="text-[7px] font-bold tracking-wider">HVK</span>
@@ -194,7 +234,7 @@ export function TouchControls({ onControl, specialReady, accentColor }: TouchCon
           control="heavy"
           onControl={onControl}
           label="Heavy Attack"
-          className="absolute bottom-[58px] right-1.5 min-[410px]:bottom-[64px] h-[48px] w-[48px] min-[410px]:h-[52px] min-[410px]:w-[52px] bg-[#361614]/86 border-[#f06e46]/82 text-[#ffe0cc] active:bg-[#5c2520] backdrop-blur-sm shadow-[0_6px_18px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,190,150,0.25)]"
+          className="absolute bottom-[58px] right-1 min-[410px]:bottom-[64px] h-[48px] w-[48px] min-[410px]:h-[52px] min-[410px]:w-[52px] bg-[#361614]/86 border-[#f06e46]/82 text-[#ffe0cc] active:bg-[#5c2520] backdrop-blur-sm shadow-[0_6px_18px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,190,150,0.25)]"
         >
           <Zap className="w-4 h-4" />
           <span className="text-[7px] font-bold tracking-wider">HVY</span>
@@ -205,7 +245,7 @@ export function TouchControls({ onControl, specialReady, accentColor }: TouchCon
           control="kick"
           onControl={onControl}
           label="Kick"
-          className="absolute bottom-2.5 left-10 min-[410px]:bottom-3 min-[410px]:left-[50px] h-[50px] w-[50px] min-[410px]:h-[54px] min-[410px]:w-[54px] bg-[#13222d]/86 border-[#58aed6]/82 text-[#c8efff] active:bg-[#243d4f] backdrop-blur-sm shadow-[0_6px_18px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(150,220,255,0.22)]"
+          className="absolute bottom-2.5 left-12 min-[410px]:bottom-3 min-[410px]:left-[58px] h-[48px] w-[48px] min-[410px]:h-[52px] min-[410px]:w-[52px] bg-[#13222d]/86 border-[#58aed6]/82 text-[#c8efff] active:bg-[#243d4f] backdrop-blur-sm shadow-[0_6px_18px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(150,220,255,0.22)]"
         >
           <Footprints className="w-4 h-4" />
           <span className="text-[7px] font-bold tracking-wider">KCK</span>
@@ -216,7 +256,7 @@ export function TouchControls({ onControl, specialReady, accentColor }: TouchCon
           control="light"
           onControl={onControl}
           label="Punch"
-          className="absolute bottom-2.5 right-7 min-[410px]:bottom-3 min-[410px]:right-8 h-[56px] w-[56px] min-[410px]:h-[60px] min-[410px]:w-[60px] bg-gradient-to-br from-[#473318]/92 to-[#1f150c]/94 border-[#f2cf84] text-[#ffe9b5] active:bg-[#614520] backdrop-blur-sm shadow-[0_0_24px_rgba(212,162,76,0.38),inset_0_1px_0_rgba(255,235,175,0.4)]"
+          className="absolute bottom-2.5 right-6 min-[410px]:bottom-3 min-[410px]:right-7 h-[56px] w-[56px] min-[410px]:h-[60px] min-[410px]:w-[60px] bg-gradient-to-br from-[#473318]/92 to-[#1f150c]/94 border-[#f2cf84] text-[#ffe9b5] active:bg-[#614520] backdrop-blur-sm shadow-[0_0_24px_rgba(212,162,76,0.38),inset_0_1px_0_rgba(255,235,175,0.4)]"
         >
           <Sword className="w-5 h-5" />
           <span className="text-[7px] font-bold tracking-wider">ATK</span>

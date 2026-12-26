@@ -130,12 +130,15 @@ export const COLLECTION_MILESTONES: MilestoneDef[] = [
   { id: 'bst_5', category: 'bestiary', title: 'Shadow Hunter', description: 'Defeat 5 unique enemy classes.', target: 5, rewardCoins: 220, rewardXp: 150 },
   { id: 'bst_15', category: 'bestiary', title: 'Realm Vanquisher', description: 'Defeat 15 unique enemy classes.', target: 15, rewardCoins: 560, rewardXp: 350 },
   { id: 'bst_30', category: 'bestiary', title: 'Legend of the Bestiary', description: 'Defeat 30 unique enemy classes.', target: 30, rewardCoins: 1400, rewardXp: 800 },
+  { id: 'bst_45', category: 'bestiary', title: 'Faction Breaker', description: 'Defeat 45 unique enemy classes.', target: 45, rewardCoins: 1950, rewardXp: 1100 },
+  { id: 'bst_60', category: 'bestiary', title: 'Supreme Bestiary Master', description: 'Defeat all 60 unique enemies.', target: 60, rewardCoins: 3000, rewardXp: 1600 },
 
   // Boss Progression
   { id: 'bss_3', category: 'bosses', title: 'Giant Breaker', description: 'Defeat 3 unique bosses.', target: 3, rewardCoins: 360, rewardXp: 240 },
   { id: 'bss_6', category: 'bosses', title: 'Warlord Slayer', description: 'Defeat 6 unique bosses.', target: 6, rewardCoins: 720, rewardXp: 460 },
   { id: 'bss_10', category: 'bosses', title: 'Pantheon Conqueror', description: 'Defeat 10 unique bosses.', target: 10, rewardCoins: 1300, rewardXp: 800 },
-  { id: 'bss_12', category: 'bosses', title: 'God-Tier Legend', description: 'Defeat all 12 bosses.', target: 12, rewardCoins: 2200, rewardXp: 1200 },
+  { id: 'bss_12', category: 'bosses', title: 'Gatekeeper Bane', description: 'Defeat 12 unique bosses.', target: 12, rewardCoins: 2200, rewardXp: 1200 },
+  { id: 'bss_16', category: 'bosses', title: 'God-Tier Legend', description: 'Defeat all 16 bosses.', target: 16, rewardCoins: 3200, rewardXp: 1800 },
 
   // Player Level
   { id: 'lvl_5', category: 'level', title: 'Adept Spirit', description: 'Reach Player Level 5.', target: 5, rewardCoins: 260, rewardXp: 100 },

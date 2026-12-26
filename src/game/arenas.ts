@@ -138,6 +138,9 @@ export function drawArena(
       case 'moonlit_battlefield':
         drawMoonlitBattlefield(ctx, width, height, groundY, px, time, isPreview);
         break;
+      case 'dragon_sanctuary':
+        drawDragonSanctuary(ctx, width, height, groundY, px, time, isPreview);
+        break;
       case 'final_shadow':
         drawFinalShadow(ctx, width, height, groundY, px, time, isPreview);
         break;
@@ -201,6 +204,8 @@ function getFogTint(arenaId: ArenaId): [number, number, number] {
       return [255, 162, 78];
     case 'moonlit_battlefield':
       return [228, 204, 212];
+    case 'dragon_sanctuary':
+      return [255, 168, 86];
     case 'final_shadow':
       return [198, 152, 255];
     default:
@@ -1406,3 +1411,103 @@ function drawMoonlitBattlefield(
   ctx.fillStyle = fl;
   ctx.fillRect(0, groundY, w, h - groundY);
 }
+
+function drawDragonSanctuary(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  groundY: number,
+  px: (f: number) => number,
+  time: number,
+  isPreview: boolean
+): void {
+  // Dramatic crimson-to-gold twilight sanctuary sky
+  const sky = ctx.createLinearGradient(0, 0, 0, groundY);
+  sky.addColorStop(0, '#12080e');
+  sky.addColorStop(0.38, '#3b1318');
+  sky.addColorStop(0.75, '#8f3018');
+  sky.addColorStop(1, '#e8963e');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, w, groundY);
+
+  // Giant golden sanctuary sun halo framing fighters
+  const sx = w * 0.5 + px(0.05);
+  const sy = groundY * 0.48;
+  const sr = Math.min(w, h) * 0.22;
+  const glow = ctx.createRadialGradient(sx, sy, sr * 0.15, sx, sy, sr * 2.5);
+  glow.addColorStop(0, 'rgba(255, 232, 165, 0.85)');
+  glow.addColorStop(0.45, 'rgba(255, 118, 42, 0.35)');
+  glow.addColorStop(1, 'rgba(180, 40, 20, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(sx, sy, sr * 2.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  const disc = ctx.createRadialGradient(sx, sy, sr * 0.08, sx, sy, sr * 0.85);
+  disc.addColorStop(0, '#fff7d4');
+  disc.addColorStop(0.75, '#f5a942');
+  disc.addColorStop(1, '#c84a1e');
+  ctx.fillStyle = disc;
+  ctx.beginPath();
+  ctx.arc(sx, sy, sr * 0.85, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Distant tiered shrine roof & coiled dragon peak silhouettes
+  const s = isPreview ? 0.52 : Math.min(1.05, h / 720);
+  ctx.fillStyle = '#19090b';
+  ctx.beginPath();
+  ctx.moveTo(0, groundY);
+  for (let x = -120; x <= w + 160; x += 70) {
+    const ridge = Math.abs(Math.sin((x - px(0.14)) * 0.007)) * 105 + Math.abs(Math.cos((x - px(0.14)) * 0.017)) * 42;
+    ctx.lineTo(x, groundY - 95 - ridge);
+  }
+  ctx.lineTo(w, groundY);
+  ctx.closePath();
+  ctx.fill();
+
+  drawPagoda(ctx, w * 0.5 + px(0.24), groundY - 30, s * 1.05, 4, '#130709', 'rgba(255, 198, 92, 0.5)');
+
+  // Flanking dragon-coiled sanctuary pillars with warm golden lanterns
+  [0.16, 0.84].forEach((pos, idx) => {
+    const cx = w * pos + px(0.55);
+    ctx.save();
+    ctx.fillStyle = '#0e0608';
+    ctx.fillRect(cx - 18 * s, groundY - 260 * s, 36 * s, 260 * s);
+    // Stylized sculpted dragon coil bands wrapping pillar
+    ctx.strokeStyle = 'rgba(255, 168, 76, 0.42)';
+    ctx.lineWidth = 4 * s;
+    for (let k = 0; k < 4; k++) {
+      ctx.beginPath();
+      ctx.ellipse(cx, groundY - (48 + k * 54) * s, 26 * s, 10 * s, idx === 0 ? 0.25 : -0.25, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    // Glowing dragon lantern
+    const pulse = 0.85 + Math.sin(time * 3.8 + idx * 2) * 0.15;
+    const lx = cx + (idx === 0 ? 28 * s : -28 * s);
+    const ly = groundY - 155 * s;
+    const lg = ctx.createRadialGradient(lx, ly, 2, lx, ly, 58 * pulse * s);
+    lg.addColorStop(0, 'rgba(255, 224, 128, 0.72)');
+    lg.addColorStop(1, 'rgba(255, 92, 24, 0)');
+    ctx.fillStyle = lg;
+    ctx.beginPath();
+    ctx.arc(lx, ly, 58 * pulse * s, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffd573';
+    ctx.beginPath();
+    ctx.ellipse(lx, ly, 7 * s, 11 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  });
+
+  // Obsidian dragon altar stone floor with glowing gold rim seam
+  const fl = ctx.createLinearGradient(0, groundY, 0, h);
+  fl.addColorStop(0, '#2a130e');
+  fl.addColorStop(0.18, '#140808');
+  fl.addColorStop(1, '#070304');
+  ctx.fillStyle = fl;
+  ctx.fillRect(0, groundY, w, h - groundY);
+
+  ctx.fillStyle = 'rgba(255, 192, 92, 0.48)';
+  ctx.fillRect(0, groundY, w, 2);
+}
+

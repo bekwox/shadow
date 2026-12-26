@@ -876,6 +876,92 @@ class SoundEngine {
       osc.stop(start + 1.15);
     });
   }
+
+  public playDodge(): void {
+    const s = this.readySfx();
+    if (!s || !this.noiseBuffer) return;
+    const { ctx, out } = s;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1400, now);
+    filter.frequency.exponentialRampToValueAtTime(340, now + 0.19);
+    filter.Q.value = 1.8;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.24, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(out);
+    src.start(now);
+    src.stop(now + 0.24);
+  }
+
+  public playTransform(): void {
+    const s = this.readySfx();
+    if (!s) return;
+    const { ctx, out } = s;
+    const now = ctx.currentTime;
+    // Deep awakened sub boom
+    this.playTaiko(ctx, out, now, 72, 0.34, 0.85);
+    const sub = ctx.createOscillator();
+    const sg = ctx.createGain();
+    sub.type = 'sawtooth';
+    sub.frequency.setValueAtTime(58, now);
+    sub.frequency.exponentialRampToValueAtTime(146.8, now + 0.45);
+    const sf = ctx.createBiquadFilter();
+    sf.type = 'lowpass';
+    sf.frequency.setValueAtTime(420, now);
+    sf.frequency.exponentialRampToValueAtTime(1800, now + 0.42);
+    sg.gain.setValueAtTime(0.001, now);
+    sg.gain.linearRampToValueAtTime(0.18, now + 0.06);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.78);
+    sub.connect(sf);
+    sf.connect(sg);
+    sg.connect(out);
+    sub.start(now);
+    sub.stop(now + 0.8);
+    // Shimmering spirit harmonic chord
+    [293.66, 440, 587.33, 880].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.045);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.03, now + 0.7);
+      g.gain.setValueAtTime(0.001, now + idx * 0.045);
+      g.gain.linearRampToValueAtTime(0.08, now + idx * 0.045 + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + 0.85);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(now + idx * 0.045);
+      osc.stop(now + 0.88);
+    });
+  }
+
+  public playComboTier(hits: number): void {
+    const s = this.readySfx();
+    if (!s) return;
+    const { ctx, out } = s;
+    const now = ctx.currentTime;
+    const base = hits >= 10 ? 784 : hits >= 8 ? 659.25 : hits >= 6 ? 587.33 : 493.88;
+    [base, base * 1.25].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      const t0 = now + idx * 0.055;
+      osc.frequency.setValueAtTime(freq, t0);
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.095, t0 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.28);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(t0);
+      osc.stop(t0 + 0.3);
+    });
+  }
 }
 
 export const soundEngine = new SoundEngine();

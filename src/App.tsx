@@ -24,7 +24,12 @@ import {
   OnlineSessionSnapshot,
 } from './game/multiplayer/onlineSession';
 import { clearRoomIdFromUrl, getRoomIdFromUrl } from './game/multiplayer/validation';
-import { isFirebaseRtdbConfigured, getMissingFirebaseEnvKeys } from './game/multiplayer/firebaseConfig';
+import {
+  getFirebaseConfigStatus,
+  getMissingFirebaseEnvKeys,
+  isFirebaseRtdbConfigured,
+  isTurnRelayConfigured,
+} from './game/multiplayer/firebaseConfig';
 import {
   ARENAS,
   BOSS_ENCOUNTERS,
@@ -47,7 +52,7 @@ import {
   getMilestoneProgress,
   getTodayUtcKey,
 } from './game/catalog/progression';
-import { ENEMY_ROSTER } from './game/catalog/enemies';
+import { ENEMY_ROSTER, SURVIVAL_ENEMY_ORDER } from './game/catalog/enemies';
 import { loadProgress, resetProgress, saveProgress } from './game/storage';
 import {
   AbilityId,
@@ -94,17 +99,24 @@ export default function App() {
   const lastStartedOnlineRoomRef = useRef<string | null>(null);
   const [inviteRoomCode, setInviteRoomCode] = useState<string>('');
   const [rematchWaiting, setRematchWaiting] = useState(false);
-  const [onlineState, setOnlineState] = useState<OnlineSessionSnapshot>(() => ({
-    phase: isFirebaseRtdbConfigured() ? 'idle' : 'unconfigured',
-    role: null,
-    roomId: null,
-    inviteUrl: '',
-    room: null,
-    pingMs: null,
-    error: null,
-    dataChannelOpen: false,
-    missingEnvKeys: getMissingFirebaseEnvKeys(),
-  }));
+  const [onlineState, setOnlineState] = useState<OnlineSessionSnapshot>(() => {
+    const configStatus = getFirebaseConfigStatus();
+    return {
+      phase: configStatus.configured ? 'idle' : 'unconfigured',
+      role: null,
+      roomId: null,
+      inviteUrl: '',
+      room: null,
+      pingMs: null,
+      error: null,
+      statusMessage: configStatus.configured ? null : configStatus.summary,
+      authUid: null,
+      dataChannelOpen: false,
+      turnConfigured: isTurnRelayConfigured(),
+      missingEnvKeys: getMissingFirebaseEnvKeys(),
+      configStatus,
+    };
+  });
 
   // Sync audio mute & volume settings immediately on load/change
   useEffect(() => {
@@ -239,9 +251,10 @@ export default function App() {
             (enemiesDefeated[summary.enemyTemplateId] ?? 0) + 1;
         }
         if (isArena && cleared > 0) {
+          const pool = SURVIVAL_ENEMY_ORDER.length > 0 ? SURVIVAL_ENEMY_ORDER : ENEMY_ROSTER;
           for (let w = 0; w < cleared; w++) {
             if ((w + 1) % 3 !== 0) {
-              const tpl = ENEMY_ROSTER[w % ENEMY_ROSTER.length];
+              const tpl = pool[w % pool.length];
               enemiesDefeated[tpl.id] = (enemiesDefeated[tpl.id] ?? 0) + 1;
             }
           }
@@ -261,6 +274,14 @@ export default function App() {
         };
         const claimedDailies = sameDay ? prev.claimedDailies : [];
 
+        const matchXp = summary.xpEarned ?? (summary.won ? 70 : 20);
+        const fighterXp = { ...(prev.fighterXp ?? {}) };
+        fighterXp[prev.selectedFighter] = (fighterXp[prev.selectedFighter] ?? 0) + matchXp;
+        const fighterWins = { ...(prev.fighterWins ?? {}) };
+        if (summary.won) {
+          fighterWins[prev.selectedFighter] = (fighterWins[prev.selectedFighter] ?? 0) + 1;
+        }
+
         const baseNext: PlayerProgress = {
           ...prev,
           coins: prev.coins + totalCoins,
@@ -269,6 +290,8 @@ export default function App() {
           bossesDefeated,
           storyCompleted,
           enemiesDefeated,
+          fighterXp,
+          fighterWins,
           dailyDate: today,
           dailyStats,
           claimedDailies,
@@ -285,7 +308,7 @@ export default function App() {
           totalMatches: prev.totalMatches + 1,
         };
 
-        const xpGain = applyXpGain(baseNext, summary.xpEarned ?? (summary.won ? 70 : 20));
+        const xpGain = applyXpGain(baseNext, matchXp);
         didLevelUp = xpGain.leveledUp;
         resultingLevel = xpGain.next.level;
         return xpGain.next;
@@ -378,7 +401,7 @@ export default function App() {
           snapshot.room.status === 'playing' &&
           snapshot.room.guest
         ) {
-          const matchKey = `${snapshot.room.roomId}:${snapshot.room.host.fighterId}:${snapshot.room.guest.fighterId}:${snapshot.room.arenaId}`;
+          const matchKey = `${snapshot.room.roomId}:${snapshot.room.matchSeq ?? 0}:${snapshot.room.host.fighterId}:${snapshot.room.guest.fighterId}:${snapshot.room.arenaId}`;
           if (lastStartedOnlineRoomRef.current !== matchKey) {
             lastStartedOnlineRoomRef.current = matchKey;
             launchOnlineMatchFromRoom(snapshot.room, snapshot.role);
@@ -397,6 +420,10 @@ export default function App() {
       onRematchStart: (arenaId, hostFighter, guestFighter) => {
         const cur = session.getSnapshot();
         if (!cur.room || !cur.role) return;
+        const nextSeq = cur.room.matchSeq ?? 0;
+        const matchKey = `${cur.room.roomId}:${nextSeq}:${hostFighter}:${guestFighter}:${arenaId}`;
+        if (lastStartedOnlineRoomRef.current === matchKey) return;
+        lastStartedOnlineRoomRef.current = matchKey;
         const updatedRoom = {
           ...cur.room,
           arenaId,
@@ -579,6 +606,7 @@ export default function App() {
         enemyHeadgearOverride: boss.headgearOverride,
         enemyAccentOverride: boss.accentOverride,
         enemySecondaryOverride: boss.secondaryOverride,
+        enemyEyeOverride: boss.eyeOverride,
         enemyHeightOverride: boss.heightOverride,
         enemyBulkOverride: boss.bulkOverride,
         enemyXpReward: boss.xpReward,
@@ -614,6 +642,10 @@ export default function App() {
         enemySpeedScale: enemy.speedScale,
         enemyDefenseScale: enemy.defenseScale,
         enemyAggressionOverride: enemy.aiAggression,
+        enemyPersonalityOverride: enemy.aiPersonality,
+        enemyBlockSkillOverride: enemy.blockSkill,
+        enemyComboDriveOverride: enemy.comboDrive,
+        enemyIsElite: Boolean(enemy.isElite),
         enemyCoinReward: enemy.rewardCoins,
         enemyXpReward: enemy.xpReward,
         arenaId: enemy.arenaId,
@@ -640,7 +672,7 @@ export default function App() {
 
   const handleStartSurvival = useCallback(() => {
     soundEngine.playUiClick();
-    const firstEnemy = ENEMY_ROSTER[0];
+    const firstEnemy = SURVIVAL_ENEMY_ORDER[0] ?? ENEMY_ROSTER[0];
     engineRef.current?.startMatch({
       mode: 'survival',
       playerId: progress.selectedFighter,
@@ -658,6 +690,10 @@ export default function App() {
       enemySpeedScale: firstEnemy.speedScale,
       enemyDefenseScale: firstEnemy.defenseScale,
       enemyAggressionOverride: firstEnemy.aiAggression,
+      enemyPersonalityOverride: firstEnemy.aiPersonality,
+      enemyBlockSkillOverride: firstEnemy.blockSkill,
+      enemyComboDriveOverride: firstEnemy.comboDrive,
+      enemyIsElite: Boolean(firstEnemy.isElite),
       arenaId: progress.selectedArena,
       difficulty: progress.aiDifficulty,
       enemyHpScale: firstEnemy.hpScale * 0.9,
@@ -795,6 +831,47 @@ export default function App() {
           coins: prev.coins - cost,
           unlockedFighters: [...prev.unlockedFighters, id],
           selectedFighter: id,
+        };
+      });
+    },
+    [persist]
+  );
+
+  const handleSelectSkin = useCallback(
+    (fighterId: FighterId, skinId: string) => {
+      soundEngine.playUiClick();
+      persist((prev) => ({
+        ...prev,
+        fighterSkins: {
+          ...(prev.fighterSkins ?? {}),
+          [fighterId]: skinId,
+        },
+      }));
+    },
+    [persist]
+  );
+
+  const handleUnlockSkin = useCallback(
+    (fighterId: FighterId, skinId: string) => {
+      const skin = FIGHTERS[fighterId].skins.find((s) => s.id === skinId);
+      if (!skin) return;
+      soundEngine.playUiClick();
+      persist((prev) => {
+        const ownedForFighter = prev.unlockedSkins?.[fighterId] ?? ['default'];
+        if (ownedForFighter.includes(skinId)) return prev;
+        if (prev.coins < skin.unlockCost) return prev;
+        if (skin.requiredLevel && prev.level < skin.requiredLevel) return prev;
+        return {
+          ...prev,
+          coins: prev.coins - skin.unlockCost,
+          unlockedSkins: {
+            ...(prev.unlockedSkins ?? {}),
+            [fighterId]: [...ownedForFighter, skinId],
+          },
+          fighterSkins: {
+            ...(prev.fighterSkins ?? {}),
+            [fighterId]: skinId,
+          },
         };
       });
     },
@@ -1333,6 +1410,8 @@ export default function App() {
           }}
           onSelectFighter={handleSelectFighter}
           onUnlockFighter={handleUnlockFighter}
+          onSelectSkin={handleSelectSkin}
+          onUnlockSkin={handleUnlockSkin}
           onUpgrade={handleUpgrade}
           onUnlockWeapon={handleUnlockWeapon}
           onEquipWeapon={handleEquipWeapon}
@@ -1391,6 +1470,7 @@ export default function App() {
           <FightHUD
             hud={hud}
             muted={progress.muted}
+            playerLevel={progress.level}
             onToggleMute={handleToggleMute}
             onTogglePause={() => engineRef.current?.togglePause()}
             onTrainingBehavior={(b: TrainingBehavior) => engineRef.current?.setTrainingBehavior(b)}
@@ -1437,6 +1517,13 @@ export default function App() {
                   }
                 : undefined
             }
+            onRetryConnection={
+              hud.isOnlineMp
+                ? () => {
+                    void mpSessionRef.current?.retryConnection();
+                  }
+                : undefined
+            }
             onQuitMenu={() => {
               setShowPauseSettings(false);
               handleQuitMenu();
@@ -1480,6 +1567,8 @@ export default function App() {
             <TouchControls
               onControl={handleTouchControl}
               specialReady={hud.playerEnergy >= hud.playerMaxEnergy}
+              shadowFormActive={hud.playerShadowFormTimer > 0}
+              dodgeReady={hud.playerDodgeReady}
               accentColor={hud.playerAccent}
             />
           )}

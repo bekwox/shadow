@@ -1,4 +1,40 @@
-export type FighterId = 'kaelen' | 'sora' | 'bram' | 'veyra' | 'draven' | 'malakor';
+export type FighterId =
+  | 'kaelen'
+  | 'sora'
+  | 'bram'
+  | 'veyra'
+  | 'draven'
+  | 'malakor'
+  | 'kuro'
+  | 'renji'
+  | 'akane'
+  | 'valerius'
+  | 'takeshi'
+  | 'kenzo'
+  | 'vaelor'
+  | 'yuki'
+  | 'boris'
+  | 'ignis'
+  | 'volcan'
+  | 'aether';
+
+export type WarriorFactionId =
+  | 'shadow_clan'
+  | 'crimson_order'
+  | 'ancient_samurai'
+  | 'frozen_kingdom'
+  | 'inferno_legion'
+  | 'eclipse_empire';
+
+export interface WarriorSkinDef {
+  id: string;
+  name: string;
+  accentColor: string;
+  secondaryGlow: string;
+  eyeColor: string;
+  unlockCost: number;
+  requiredLevel?: number;
+}
 
 export type ArenaId =
   | 'ancient_temple'
@@ -9,6 +45,7 @@ export type ArenaId =
   | 'forgotten_village'
   | 'underground_arena'
   | 'moonlit_battlefield'
+  | 'dragon_sanctuary'
   | 'final_shadow';
 
 export type GameMode = 'story' | 'training' | 'survival' | 'boss' | 'tournament' | 'local_mp' | 'online_mp';
@@ -81,7 +118,9 @@ export type WeaponKind =
   | 'spear'
   | 'naginata'
   | 'short_blade'
-  | 'heavy_sword';
+  | 'heavy_sword'
+  | 'chakram'
+  | 'war_axe';
 
 export type WeaponCategory =
   | 'katana'
@@ -177,11 +216,30 @@ export interface EquipmentItem {
   speedBonus: number;
 }
 
+export type EnemyFactionId =
+  | 'shadow_clan'
+  | 'ancient_samurai'
+  | 'dark_temple'
+  | 'frozen_kingdom'
+  | 'burning_empire'
+  | 'cursed_warriors';
+
+export type EnemyPersonality =
+  | 'aggressive'
+  | 'defensive'
+  | 'fast'
+  | 'heavy'
+  | 'tactical'
+  | 'balanced';
+
 export interface EnemyTemplate {
   id: string;
   name: string;
   className: string;
   title: string;
+  faction: EnemyFactionId;
+  aiPersonality: EnemyPersonality;
+  isElite?: boolean;
   baseArchetype: FighterId;
   arenaId: ArenaId;
   weaponKind: WeaponKind;
@@ -265,6 +323,7 @@ export type FighterAction =
   | 'land'
   | 'crouch'
   | 'block'
+  | 'dodge'
   | 'light1'
   | 'light2'
   | 'light3'
@@ -310,13 +369,21 @@ export interface FighterConfig {
   id: FighterId;
   name: string;
   title: string;
+  faction: WarriorFactionId;
+  rarity: RarityTier;
   style: string;
   weapon: WeaponKind;
   weaponName: string;
   headgear: HeadgearKind;
   specialName: string;
   specialDesc: string;
+  specialKind?: 'crescent' | 'dash' | 'shockwave' | 'ember_wave' | 'shadow_beam' | 'scythe_wave';
   lore: string;
+  bio?: string;
+  masteryAchievement?: string;
+  portraitUrl: string;
+  portraitPosition?: string;
+  skins: WarriorSkinDef[];
   accentColor: string;
   secondaryGlow: string;
   eyeColor: string;
@@ -393,8 +460,11 @@ export interface BossEncounter {
   headgearOverride?: HeadgearKind;
   accentOverride?: string;
   secondaryOverride?: string;
+  eyeOverride?: string;
   heightOverride?: number;
   bulkOverride?: number;
+  factionLabel?: string;
+  customPortraitUrl?: string;
   description: string;
   phaseNote: string;
   introSlides: StorySlide[];
@@ -456,6 +526,10 @@ export interface PlayerProgress {
   showTouchControls: 'auto' | 'on' | 'off';
   aiDifficulty: 'easy' | 'normal' | 'hard';
   keyBindings?: Partial<Record<string, string[]>>;
+  fighterSkins?: Partial<Record<FighterId, string>>;
+  unlockedSkins?: Partial<Record<FighterId, string[]>>;
+  fighterXp?: Partial<Record<FighterId, number>>;
+  fighterWins?: Partial<Record<FighterId, number>>;
 }
 
 export interface InputState {
@@ -469,12 +543,16 @@ export interface InputState {
   heavyKick: boolean;
   special: boolean;
   block: boolean;
+  dodge: boolean;
+  transform: boolean;
   // edge-triggered buffers
   lightPressed: boolean;
   heavyPressed: boolean;
   kickPressed: boolean;
   heavyKickPressed: boolean;
   specialPressed: boolean;
+  dodgePressed: boolean;
+  transformPressed: boolean;
   jumpPressed: boolean;
   runDir: -1 | 0 | 1;
 }
@@ -583,6 +661,9 @@ export interface FighterRuntime {
     | 'recover';
   aiDifficulty: DifficultyLevel;
   aiAggression: number;
+  aiPersonalityOverride?: EnemyPersonality;
+  aiBlockSkillOverride?: number;
+  aiComboDriveOverride?: number;
   aiReactionTimer: number;
   aiRecoverTimer: number;
   aiLastAttack: 'none' | 'light' | 'heavy' | 'low' | 'jump' | 'special';
@@ -596,6 +677,14 @@ export interface FighterRuntime {
   maxCombo: number;
   parries: number;
   damageDealt: number;
+  dodgeCount: number;
+  shadowFormActivations: number;
+  // Combat System 2.0: Shadow Dodge & Shadow Transformation
+  dodgeCooldown: number;
+  dodgeDir: 1 | -1;
+  perfectDodgeAwarded: boolean;
+  shadowFormTimer: number;
+  shadowFormDuration: number;
   // Extra visual pulse for boss/special
   auraAlpha: number;
 }
@@ -658,6 +747,8 @@ export interface MatchSummary {
   roundsLost: number;
   maxCombo: number;
   parries: number;
+  dodges?: number;
+  shadowForms?: number;
   waveReached?: number;
   wavesCleared?: number;
   arenaScore?: number;
@@ -699,6 +790,9 @@ export interface HudSnapshot {
   playerMaxEnergy: number;
   playerRounds: number;
   playerCombo: number;
+  playerShadowFormTimer: number;
+  playerShadowFormMax: number;
+  playerDodgeReady: boolean;
   enemyName: string;
   enemyTitle: string;
   enemyId: FighterId;
@@ -710,6 +804,8 @@ export interface HudSnapshot {
   enemyMaxEnergy: number;
   enemyRounds: number;
   enemyCombo: number;
+  enemyShadowFormTimer: number;
+  enemyShadowFormMax: number;
   bannerText: string;
   bannerSubtext: string;
   survivalWave: number;
@@ -766,6 +862,7 @@ export interface RoomState {
   status: 'lobby' | 'playing' | 'closed';
   matchType: OnlineMatchType;
   arenaId: ArenaId;
+  matchSeq?: number;
   createdAt: number;
   updatedAt: number;
   host: RoomPlayerInfo;
@@ -788,11 +885,15 @@ export interface NetInputPacket {
   heavyKick: boolean;
   special: boolean;
   block: boolean;
+  dodge?: boolean;
+  transform?: boolean;
   lightPressed: boolean;
   heavyPressed: boolean;
   kickPressed: boolean;
   heavyKickPressed: boolean;
   specialPressed: boolean;
+  dodgePressed?: boolean;
+  transformPressed?: boolean;
   jumpPressed: boolean;
   runDir: -1 | 0 | 1;
 }
@@ -818,6 +919,7 @@ export interface NetFighterSnapshot {
   damageDealt: number;
   sprinting: boolean;
   auraAlpha: number;
+  shadowFormTimer?: number;
 }
 
 export interface NetProjectileSnapshot {

@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   Check,
+  CheckCircle2,
   Copy,
   Globe,
   Keyboard,
@@ -127,6 +128,7 @@ export function MultiplayerModal({
   const [onlineMatchType, setOnlineMatchType] = useState<OnlineMatchType>('online_1v1');
   const [joinCode, setJoinCode] = useState(sanitizeRoomId(initialRoomCode));
   const [copied, setCopied] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
   const [busy, setBusy] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
@@ -142,6 +144,15 @@ export function MultiplayerModal({
     if (ok) {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
+    }
+  };
+
+  const handleCopyRoomCode = async () => {
+    if (!online.room?.roomId) return;
+    const ok = await copyTextSafely(online.room.roomId);
+    if (ok) {
+      setCopiedCode(true);
+      window.setTimeout(() => setCopiedCode(false), 2000);
     }
   };
 
@@ -179,7 +190,51 @@ export function MultiplayerModal({
   const isHost = online.role === 'host';
   const myPlayer = room ? (isHost ? room.host : room.guest) : null;
   const bothReady = Boolean(room?.host?.ready && room?.guest?.ready);
-  const canHostStart = Boolean(isHost && room?.guest && bothReady && online.dataChannelOpen);
+  const canHostStart = Boolean(
+    isHost && room?.guest && room.guest.connected && bothReady && online.dataChannelOpen
+  );
+
+  const cfg = online.configStatus;
+  const setupBadgeText =
+    cfg.status === 'ready'
+      ? online.authUid
+        ? 'Configured · Auth Ready'
+        : 'Configured · Ready'
+      : cfg.status === 'invalid'
+      ? `Invalid Config (${cfg.invalidKeys.length})`
+      : `Setup Needed (${cfg.missingKeys.length}/5)`;
+
+  const renderStatusIndicator = () => {
+    const isReady = cfg.status === 'ready';
+    const hasInvalid = cfg.status === 'invalid';
+    return (
+      <div
+        className={`rounded-sm border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs ${
+          isReady
+            ? 'border-[#3e9c85]/45 bg-[#0e201b]/75 text-[#aef0de]'
+            : hasInvalid
+            ? 'border-[#ff6e5e]/45 bg-[#2a1111]/80 text-[#ffc0b8]'
+            : 'border-[#e07a3f]/45 bg-[#1d100a]/85 text-[#ffd8a8]'
+        }`}
+      >
+        <div className="flex items-center gap-2 font-semibold">
+          {isReady ? (
+            <CheckCircle2 className="w-4 h-4 text-[#7ae6cb] shrink-0" />
+          ) : (
+            <AlertTriangle className="w-4 h-4 text-[#f2a65a] shrink-0" />
+          )}
+          <span>Firebase Status: {setupBadgeText}</span>
+        </div>
+        <span className="text-[11px] opacity-80">
+          {isReady
+            ? online.authUid
+              ? 'Anonymous Auth session active · RTDB + WebRTC ready'
+              : 'All 5 keys validated · Auth connects on Create/Join'
+            : cfg.summary}
+        </span>
+      </div>
+    );
+  };
 
   const renderSetupNotice = () => (
     <div className="rounded-sm border border-[#e07a3f]/45 bg-[#1d100a]/85 p-4 text-left space-y-3">
@@ -187,27 +242,60 @@ export function MultiplayerModal({
         <AlertTriangle className="w-5 h-5 text-[#f2a65a] shrink-0 mt-0.5" />
         <div>
           <h3 className="font-display text-sm font-bold tracking-wider text-[#ffd8a8] uppercase">
-            Firebase Realtime Database Setup Required
+            {cfg.status === 'invalid'
+              ? 'Firebase Configuration Invalid'
+              : 'Firebase Realtime Database Setup Required'}
           </h3>
           <p className="mt-1 text-xs leading-relaxed text-[#e8e1d5]/85">
-            Online room creation and WebRTC signaling are wired up, but no Firebase Realtime Database
-            credentials are configured in this environment. No fake rooms or simulated opponents are
-            used. Local 2-Player mode works right now without any setup.
+            Online room creation and WebRTC signaling require a real Firebase project with{' '}
+            <strong className="text-[#ffd8a8]">Anonymous Authentication</strong> and{' '}
+            <strong className="text-[#ffd8a8]">Realtime Database</strong> enabled. No fake rooms
+            or simulated opponents are used. Local 2-Player mode works right now with no setup.
           </p>
         </div>
       </div>
 
-      <div className="rounded border border-white/10 bg-black/55 p-3 font-mono text-[11px] text-[#f2cf84] space-y-1 overflow-x-auto">
-        {online.missingEnvKeys.map((key) => (
-          <div key={key}>{key}=&lt;your-value&gt;</div>
-        ))}
+      {/* Exact 5-key validation checklist */}
+      <div className="rounded border border-white/10 bg-black/55 divide-y divide-white/5 overflow-hidden">
+        {cfg.fields.map((field) => {
+          const ok = field.state === 'ok';
+          const invalid = field.state === 'invalid';
+          return (
+            <div
+              key={field.key}
+              className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 px-3 py-2 text-[11px]"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                {ok ? (
+                  <CheckCircle2 className="w-3.5 h-3.5 text-[#7ae6cb] shrink-0" />
+                ) : invalid ? (
+                  <XCircle className="w-3.5 h-3.5 text-[#ff7b6b] shrink-0" />
+                ) : (
+                  <AlertTriangle className="w-3.5 h-3.5 text-[#f2a65a] shrink-0" />
+                )}
+                <code className="font-mono text-[#f2cf84] truncate">{field.key}</code>
+              </div>
+              <span
+                className={`font-semibold sm:text-right shrink-0 ${
+                  ok ? 'text-[#7ae6cb]' : invalid ? 'text-[#ff9c90]' : 'text-[#ffd092]'
+                }`}
+              >
+                {ok ? 'Set' : invalid ? `Invalid: ${field.reason}` : 'Missing'}
+              </span>
+            </div>
+          );
+        })}
       </div>
 
       <ol className="text-[11px] leading-relaxed text-[#e6dfd2]/80 space-y-1 list-decimal list-inside">
-        <li>Create a Firebase project and enable Realtime Database.</li>
-        <li>Paste the included <code className="text-[#f2cf84]">database.rules.json</code> into Realtime Database Rules.</li>
+        <li>Create a Firebase project and register a Web App to get the five values above.</li>
+        <li>Enable <strong className="text-[#f2cf84]">Authentication → Sign-in method → Anonymous</strong>.</li>
+        <li>Create a <strong className="text-[#f2cf84]">Realtime Database</strong> and publish the included <code className="text-[#f2cf84]">database.rules.json</code> rules.</li>
         <li>Add the five <code className="text-[#f2cf84]">VITE_FIREBASE_*</code> variables to <code className="text-[#f2cf84]">.env</code> or Vercel Environment Variables and redeploy.</li>
       </ol>
+      <p className="text-[11px] text-[#e6dfd2]/70">
+        See <code className="text-[#f2cf84]">FIREBASE_SETUP.md</code> in the project root for the complete step-by-step guide.
+      </p>
     </div>
   );
 
@@ -272,10 +360,16 @@ export function MultiplayerModal({
                       className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-sm border ${
                         isConfigured
                           ? 'border-[#3e9c85]/60 text-[#7ae6cb] bg-[#3e9c85]/15'
+                          : cfg.status === 'invalid'
+                          ? 'border-[#ff6e5e]/60 text-[#ffaea4] bg-[#ff6e5e]/15'
                           : 'border-[#e07a3f]/60 text-[#ffd092] bg-[#e07a3f]/15'
                       }`}
                     >
-                      {isConfigured ? 'RTDB + WebRTC' : 'Setup Needed'}
+                      {isConfigured
+                        ? 'RTDB + WebRTC'
+                        : cfg.status === 'invalid'
+                        ? 'Invalid Config'
+                        : `Setup (${cfg.missingKeys.length}/5)`}
                     </span>
                   </div>
                   <div className="mt-3 font-display text-lg font-extrabold tracking-wider text-[#faf4e8] uppercase">
@@ -347,7 +441,7 @@ export function MultiplayerModal({
           {/* 2. ONLINE MENU */}
           {view === 'online_menu' && (
             <div className="space-y-4">
-              {!isConfigured && renderSetupNotice()}
+              {isConfigured ? renderStatusIndicator() : renderSetupNotice()}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <button
                   type="button"
@@ -550,7 +644,7 @@ export function MultiplayerModal({
           {/* 4. CREATE ROOM */}
           {view === 'create' && (
             <div className="space-y-4">
-              {!isConfigured && renderSetupNotice()}
+              {isConfigured ? renderStatusIndicator() : renderSetupNotice()}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[10px] font-bold uppercase tracking-[0.18em] text-[#f2cf84] mb-1">
@@ -637,6 +731,13 @@ export function MultiplayerModal({
                 </div>
               </div>
 
+              {busy && online.statusMessage && (
+                <p className="rounded border border-[#48beff]/40 bg-[#0d1f2b]/85 px-3 py-2 text-xs text-[#b5ebff] flex items-center gap-2">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  <span>{online.statusMessage}</span>
+                </p>
+              )}
+
               {(localError || online.error) && (
                 <p className="rounded border border-[#ff6e5e]/45 bg-[#2a1111]/85 px-3 py-2 text-xs text-[#ffb4ab]">
                   {localError ?? online.error}
@@ -658,7 +759,15 @@ export function MultiplayerModal({
           {/* 5. JOIN ROOM */}
           {view === 'join' && (
             <div className="space-y-4">
-              {!isConfigured && renderSetupNotice()}
+              {isConfigured ? renderStatusIndicator() : renderSetupNotice()}
+              {initialRoomCode && (
+                <div className="rounded-sm border border-[#7ce6ff]/45 bg-[#0e2230]/80 px-3.5 py-2.5 text-xs text-[#c8f3ff] flex items-center gap-2">
+                  <Link2 className="w-4 h-4 text-[#7ce6ff] shrink-0" />
+                  <span>
+                    Invitation link detected for room <strong className="font-mono tracking-widest text-[#f2cf84]">{sanitizeRoomId(initialRoomCode)}</strong>. Choose your warrior and click Join Room.
+                  </span>
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[10px] font-bold uppercase tracking-[0.18em] text-[#7ce6ff] mb-1">
@@ -712,6 +821,13 @@ export function MultiplayerModal({
                 </div>
               </div>
 
+              {busy && online.statusMessage && (
+                <p className="rounded border border-[#48beff]/40 bg-[#0d1f2b]/85 px-3 py-2 text-xs text-[#b5ebff] flex items-center gap-2">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  <span>{online.statusMessage}</span>
+                </p>
+              )}
+
               {(localError || online.error) && (
                 <p className="rounded border border-[#ff6e5e]/45 bg-[#2a1111]/85 px-3 py-2 text-xs text-[#ffb4ab]">
                   {localError ?? online.error}
@@ -731,6 +847,29 @@ export function MultiplayerModal({
           )}
 
           {/* 6. LIVE ONLINE LOBBY */}
+          {view === 'lobby' && !room && (
+            <div className="space-y-4 py-6 text-center">
+              <WifiOff className="mx-auto w-9 h-9 text-[#ff8b78]" />
+              <div className="font-display text-lg font-extrabold uppercase tracking-wider text-[#faf4e8]">
+                {PHASE_LABEL[online.phase] ?? 'Room Closed'}
+              </div>
+              <p className="text-xs text-[#e6dfd2]/75 max-w-md mx-auto">
+                {online.error ?? 'This room is no longer active. Create a new room or join another code.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setLocalError(null);
+                  setView('online_menu');
+                }}
+                className="inline-flex items-center gap-2 rounded-sm border border-[#d4a24c]/50 bg-[#d4a24c]/15 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-[#f2cf84] hover:bg-[#d4a24c]/25 transition-colors"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Back to Online Menu
+              </button>
+            </div>
+          )}
+
           {view === 'lobby' && room && (
             <div className="space-y-4">
               {/* Status + Room Code + Copy Invite */}
@@ -750,19 +889,35 @@ export function MultiplayerModal({
                     {online.pingMs !== null && (
                       <span className="text-[#7ae6cb] tabular-nums">({online.pingMs} ms)</span>
                     )}
+                    <span className="text-[10px] font-semibold text-[#e6dfd2]/55 uppercase tracking-wider">
+                      · {online.turnConfigured ? 'STUN + TURN' : 'STUN'}
+                    </span>
                   </div>
                   <div className="mt-1 font-mono text-xl font-extrabold tracking-[0.28em] text-[#f2cf84]">
                     {room.roomId}
                   </div>
+                  {online.statusMessage && (
+                    <div className="mt-0.5 text-[11px] text-[#e6dfd2]/75">
+                      {online.statusMessage}
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={handleCopyInvite}
-                    className="inline-flex items-center gap-1.5 rounded border border-[#7ce6ff]/50 bg-[#102838] px-3.5 py-2 text-xs font-bold uppercase tracking-wider text-[#9deaff] hover:bg-[#17394f] transition-colors"
+                    onClick={handleCopyRoomCode}
+                    className="inline-flex items-center gap-1.5 rounded border border-[#d4a24c]/50 bg-[#1f180e] px-3 py-2 text-xs font-bold uppercase tracking-wider text-[#f2cf84] hover:bg-[#2d2213] transition-colors whitespace-nowrap"
                   >
-                    {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copiedCode ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copiedCode ? 'Code Copied' : 'Copy Room Code'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopyInvite}
+                    className="inline-flex items-center gap-1.5 rounded border border-[#7ce6ff]/50 bg-[#102838] px-3.5 py-2 text-xs font-bold uppercase tracking-wider text-[#9deaff] hover:bg-[#17394f] transition-colors whitespace-nowrap"
+                  >
+                    {copied ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
                     {copied ? 'Link Copied' : 'Copy Invitation Link'}
                   </button>
                   {isHost ? (
@@ -938,30 +1093,43 @@ export function MultiplayerModal({
               )}
 
               {/* Ready + Host Start Actions */}
-              <div className="flex flex-col sm:flex-row gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => void onUpdateLocalPlayer({ ready: !myPlayer?.ready })}
-                  className={`flex-1 inline-flex items-center justify-center gap-2 rounded-sm border px-5 py-3 font-display text-sm font-extrabold uppercase tracking-[0.16em] transition-colors ${
-                    myPlayer?.ready
-                      ? 'border-[#7ae6cb] bg-[#3e9c85] text-[#0a090c]'
-                      : 'border-[#f2cf84]/70 bg-[#2b2012] text-[#f2cf84] hover:bg-[#3a2b17]'
-                  }`}
-                >
-                  <Shield className="w-4 h-4" />
-                  {myPlayer?.ready ? 'Ready!' : 'Mark Ready'}
-                </button>
-
-                {isHost && (
+              <div className="space-y-2">
+                <div className="flex flex-col sm:flex-row gap-2.5">
                   <button
                     type="button"
-                    disabled={!canHostStart}
-                    onClick={() => void onStartOnlineMatch()}
-                    className="btn-gold-sheen flex-1 inline-flex items-center justify-center gap-2 rounded-sm bg-[#d4a24c] px-5 py-3 font-display text-sm font-extrabold uppercase tracking-[0.16em] text-[#0a090c] disabled:opacity-40 disabled:cursor-not-allowed"
+                    onClick={() => void onUpdateLocalPlayer({ ready: !myPlayer?.ready })}
+                    className={`flex-1 inline-flex items-center justify-center gap-2 rounded-sm border px-5 py-3 font-display text-sm font-extrabold uppercase tracking-[0.16em] transition-colors ${
+                      myPlayer?.ready
+                        ? 'border-[#7ae6cb] bg-[#3e9c85] text-[#0a090c]'
+                        : 'border-[#f2cf84]/70 bg-[#2b2012] text-[#f2cf84] hover:bg-[#3a2b17]'
+                    }`}
                   >
-                    <Swords className="w-4 h-4" />
-                    Start Match
+                    <Shield className="w-4 h-4" />
+                    {myPlayer?.ready ? 'Ready!' : 'Mark Ready'}
                   </button>
+
+                  {isHost && (
+                    <button
+                      type="button"
+                      disabled={!canHostStart}
+                      onClick={() => void onStartOnlineMatch()}
+                      className="btn-gold-sheen flex-1 inline-flex items-center justify-center gap-2 rounded-sm bg-[#d4a24c] px-5 py-3 font-display text-sm font-extrabold uppercase tracking-[0.16em] text-[#0a090c] disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      <Swords className="w-4 h-4" />
+                      Start Match
+                    </button>
+                  )}
+                </div>
+                {isHost && !canHostStart && (
+                  <p className="text-center text-[11px] text-[#e6dfd2]/65">
+                    {!room.guest
+                      ? 'Waiting for Player 2 to join the room.'
+                      : !room.guest.connected
+                      ? 'Waiting for Player 2 to reconnect...'
+                      : !online.dataChannelOpen
+                      ? 'Waiting for direct peer-to-peer WebRTC link to open...'
+                      : 'Both players must mark Ready before starting the match.'}
+                  </p>
                 )}
               </div>
             </div>

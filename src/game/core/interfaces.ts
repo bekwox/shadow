@@ -106,12 +106,22 @@ export type BindableInputAction =
   | 'kick'
   | 'heavyKick'
   | 'special'
+  | 'dodge'
+  | 'transform'
   | 'block'
   | 'pause';
 
 export type InputBindingMap = Record<BindableInputAction, string[]>;
 
-export type BufferedActionKey = 'light' | 'heavy' | 'kick' | 'heavyKick' | 'special' | 'jump';
+export type BufferedActionKey =
+  | 'light'
+  | 'heavy'
+  | 'kick'
+  | 'heavyKick'
+  | 'special'
+  | 'dodge'
+  | 'transform'
+  | 'jump';
 
 export interface BufferedInputEntry {
   action: BufferedActionKey;

@@ -42,6 +42,8 @@ const BINDABLE_LABELS: Array<{ action: BindableInputAction; label: string }> = [
   { action: 'kick', label: 'Snap Kick' },
   { action: 'heavyKick', label: 'Heavy Kick' },
   { action: 'special', label: 'Special' },
+  { action: 'dodge', label: 'Shadow Dodge' },
+  { action: 'transform', label: 'Shadow Form' },
   { action: 'block', label: 'Block / Parry' },
 ];
 
@@ -52,6 +54,8 @@ function formatKeyCode(code: string): string {
   if (code === 'ArrowRight') return '→';
   if (code === 'ArrowUp') return '↑';
   if (code === 'ArrowDown') return '↓';
+  if (code === 'ShiftLeft') return 'L-Shift';
+  if (code === 'ShiftRight') return 'R-Shift';
   if (code === 'Space') return 'Space';
   return code;
 }

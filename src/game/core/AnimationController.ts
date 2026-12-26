@@ -80,6 +80,7 @@ export const DEFAULT_FIGHTER_CLIPS: Record<FighterAction, AnimationClip> = {
   land: makeClip('land', 2, 16, false, 0.06, [], 'idle'),
   crouch: makeClip('crouch', 2, 8, true, 0.08),
   block: makeClip('block', 2, 8, true, 0.06),
+  dodge: makeClip('dodge', 4, 18, false, 0.03, [], 'idle'),
   light1: makeClip('light1', 4, 18, false, 0.04, [
     { id: 'l1_active', time: 0.08, phase: 'active_start' },
     { id: 'l1_end', time: 0.18, phase: 'active_end' },

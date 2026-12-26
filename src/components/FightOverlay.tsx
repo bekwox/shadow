@@ -1,4 +1,4 @@
-import { ArrowRight, Coins, Home, Play, RotateCcw, Settings, Smartphone, Trophy } from 'lucide-react';
+import { ArrowRight, Coins, Home, Play, RefreshCw, RotateCcw, Settings, Smartphone, Trophy, WifiOff } from 'lucide-react';
 import { ARENAS, FIGHTERS, KEY_ART, STORY_CHAPTERS } from '../game/data';
 import { HudSnapshot } from '../game/types';
 
@@ -12,6 +12,7 @@ interface FightOverlayProps {
   onRestart: () => void;
   onNextLevel: () => void;
   onReturnLobby?: () => void;
+  onRetryConnection?: () => void;
   onQuitMenu: () => void;
 }
 
@@ -25,8 +26,78 @@ export function FightOverlay({
   onRestart,
   onNextLevel,
   onReturnLobby,
+  onRetryConnection,
   onQuitMenu,
 }: FightOverlayProps) {
+  // Active online match disconnect / reconnect overlay (never declare a fake victory while disconnected)
+  if (
+    hud.isOnlineMp &&
+    hud.phase !== 'match_end' &&
+    hud.onlineConnectionPhase &&
+    hud.onlineConnectionPhase !== 'connected'
+  ) {
+    const isRetrying =
+      hud.onlineConnectionPhase === 'reconnecting' ||
+      hud.onlineConnectionPhase === 'connecting' ||
+      hud.onlineConnectionPhase === 'signaling';
+    const isClosed = hud.onlineConnectionPhase === 'closed';
+    return (
+      <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/82 backdrop-blur-sm p-4">
+        <div className="game-panel w-full max-w-md rounded-sm border border-[#e07a3f]/50 bg-[#0d0a10]/95 p-6 text-center space-y-4">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-[#e07a3f]/50 bg-[#2a150e]">
+            {isRetrying ? (
+              <RefreshCw className="h-6 w-6 text-[#f2cf84] animate-spin" />
+            ) : (
+              <WifiOff className="h-6 w-6 text-[#ff8b78]" />
+            )}
+          </div>
+          <div>
+            <h2 className="font-display text-2xl font-extrabold uppercase tracking-wider text-[#faf4e8]">
+              {isClosed
+                ? 'Room Closed'
+                : isRetrying
+                ? 'Connection Lost — Reconnecting'
+                : 'Connection Lost'}
+            </h2>
+            <p className="mt-1.5 text-xs leading-relaxed text-[#e6dfd2]/75">
+              {isClosed
+                ? 'The match room was closed. Return to the lobby or menu.'
+                : 'Combat and the round timer are paused until both players reconnect. No victory is declared while disconnected.'}
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+            {!isClosed && onRetryConnection && (
+              <button
+                type="button"
+                onClick={onRetryConnection}
+                className="flex-1 inline-flex items-center justify-center gap-2 rounded bg-[#d4a24c] px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-[#0a090c] hover:bg-[#f2cf84] transition-colors whitespace-nowrap"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Retry Connection
+              </button>
+            )}
+            {onReturnLobby && (
+              <button
+                type="button"
+                onClick={onReturnLobby}
+                className="flex-1 inline-flex items-center justify-center gap-2 rounded border border-[#7ce6ff]/45 bg-[#102430]/80 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-[#9deaff] hover:bg-[#173546] transition-colors whitespace-nowrap"
+              >
+                Lobby
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onQuitMenu}
+              className="flex-1 inline-flex items-center justify-center gap-2 rounded border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-[#e6dfd2] hover:bg-white/10 transition-colors whitespace-nowrap"
+            >
+              <Home className="h-3.5 w-3.5" />
+              Menu
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
   // Dramatic Boss Entrance Cinema Letterbox Sequence
   const isBossEntrance =
     hud.phase === 'intro' &&
@@ -151,6 +222,8 @@ export function FightOverlay({
             <span>K: Heavy / Low Sweep</span>
             <span>U: Kick / Air Kick</span>
             <span>I: Heavy Kick</span>
+            <span className="text-[#7ce6ff]">Shift / E: Shadow Dodge</span>
+            <span className="text-[#e8b8ff]">Q / F: Shadow Form</span>
             <span className="col-span-2 text-[#f2cf84]">L: Special Attack (at full energy meter)</span>
           </div>
         </div>
@@ -323,6 +396,12 @@ export function FightOverlay({
                     {s.parries}
                   </div>
                 </div>
+                {((s.dodges ?? 0) > 0 || (s.shadowForms ?? 0) > 0) && (
+                  <div className="col-span-2 sm:col-span-4 flex items-center justify-center gap-4 pt-1 text-[11px] text-[#e6dfd2]/70">
+                    <span>Dodges: <strong className="text-[#7ce6ff]">{s.dodges ?? 0}</strong></span>
+                    <span>Shadow Forms: <strong className="text-[#e8b8ff]">{s.shadowForms ?? 0}</strong></span>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="mt-5 grid grid-cols-3 gap-3 border-y border-white/12 py-4 text-center tabular-nums">

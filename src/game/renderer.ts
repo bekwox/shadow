@@ -67,19 +67,44 @@ function computePose(f: FighterRuntime, time: number): PoseSnapshot {
   const weap = f.config.weapon;
   const base: PoseSnapshot = {
     hipY: -56 + breathe * 1.8,
-    torsoAngle: weap === 'twin_sai' ? 0.22 + breathe * 0.025 : weap === 'halberd' || weap === 'eclipse_blade' ? 0.06 + breathe * 0.015 : 0.12 + breathe * 0.02,
-    headAngle: weap === 'twin_sai' ? -0.14 : -0.05,
-    fThigh: weap === 'twin_sai' ? 0.52 : 0.42,
-    fShin: weap === 'twin_sai' ? -0.58 : -0.45,
+    torsoAngle:
+      weap === 'twin_sai' || weap === 'chakram'
+        ? 0.22 + breathe * 0.025
+        : weap === 'halberd' || weap === 'eclipse_blade' || weap === 'war_axe'
+        ? 0.06 + breathe * 0.015
+        : 0.12 + breathe * 0.02,
+    headAngle: weap === 'twin_sai' || weap === 'chakram' ? -0.14 : -0.05,
+    fThigh: weap === 'twin_sai' || weap === 'chakram' ? 0.52 : weap === 'war_axe' ? 0.46 : 0.42,
+    fShin: weap === 'twin_sai' || weap === 'chakram' ? -0.58 : -0.45,
     bThigh: -0.48,
     bShin: -0.25,
-    fUpperArm: weap === 'bo_staff' ? 0.85 + breathe * 0.03 : weap === 'scythe' ? 0.38 : 0.65 + breathe * 0.04,
-    fForearm: weap === 'bo_staff' ? 0.52 : weap === 'halberd' ? 1.1 : 0.92,
-    bUpperArm: weap === 'twin_sai' ? 0.36 : weap === 'bo_staff' ? 0.2 : -0.15,
-    bForearm: weap === 'twin_sai' ? 0.95 : 0.55,
-    weaponAngle: weap === 'katana' ? 0.32 : weap === 'bo_staff' ? -0.25 : weap === 'halberd' ? 0.68 : weap === 'scythe' ? 0.92 : 0.35,
+    fUpperArm:
+      weap === 'bo_staff'
+        ? 0.85 + breathe * 0.03
+        : weap === 'scythe'
+        ? 0.38
+        : weap === 'chakram'
+        ? 0.78 + breathe * 0.04
+        : 0.65 + breathe * 0.04,
+    fForearm: weap === 'bo_staff' ? 0.52 : weap === 'halberd' || weap === 'war_axe' ? 1.12 : 0.92,
+    bUpperArm: weap === 'twin_sai' || weap === 'chakram' ? 0.36 : weap === 'bo_staff' ? 0.2 : -0.15,
+    bForearm: weap === 'twin_sai' || weap === 'chakram' ? 0.95 : 0.55,
+    weaponAngle:
+      weap === 'katana'
+        ? 0.32
+        : weap === 'bo_staff'
+        ? -0.25
+        : weap === 'halberd'
+        ? 0.68
+        : weap === 'war_axe'
+        ? 0.56
+        : weap === 'scythe'
+        ? 0.92
+        : weap === 'chakram'
+        ? 0.1 + breathe * 0.08
+        : 0.35,
     weaponHand: 'front',
-    leanX: weap === 'twin_sai' ? 3 : 0,
+    leanX: weap === 'twin_sai' || weap === 'chakram' ? 3 : 0,
   };
 
   switch (f.action) {
@@ -201,6 +226,25 @@ function computePose(f: FighterRuntime, time: number): PoseSnapshot {
         bForearm: 0.85,
         weaponAngle: 0.2,
       };
+    case 'dodge': {
+      const p = Math.sin(Math.min(1, t / 0.26) * Math.PI);
+      return {
+        ...base,
+        hipY: lerp(-46, -34, p),
+        torsoAngle: lerp(0.32, 0.72, p),
+        headAngle: lerp(-0.18, -0.45, p),
+        leanX: lerp(6, 18, p),
+        fThigh: lerp(0.75, 1.32, p),
+        fShin: lerp(-0.8, -1.35, p),
+        bThigh: lerp(-0.65, -1.15, p),
+        bShin: lerp(-0.2, -0.62, p),
+        fUpperArm: lerp(-0.25, -0.92, p),
+        fForearm: 0.55,
+        bUpperArm: lerp(0.35, 0.9, p),
+        bForearm: 0.45,
+        weaponAngle: -0.85,
+      };
+    }
     case 'block':
       return {
         ...base,
@@ -670,87 +714,113 @@ function drawHeadgear(
       break;
     case 'iron_helm':
       ctx.fillStyle = silhouette;
+      // Layered kabuto neck guard (shikoro)
       ctx.beginPath();
-      ctx.arc(0, -12, 12.5, Math.PI, 0);
-      ctx.lineTo(13, -6);
-      ctx.lineTo(9, -10);
-      ctx.lineTo(-13, -6);
+      ctx.moveTo(-16, -6);
+      ctx.quadraticCurveTo(-15, -18, 0, -24);
+      ctx.quadraticCurveTo(14, -18, 13, -7);
+      ctx.lineTo(10, -10);
+      ctx.lineTo(-15, -2);
       ctx.closePath();
       ctx.fill();
-      // Crest plume
+      ctx.strokeStyle = hexToRgba(accent, 0.72);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-14, -6);
+      ctx.quadraticCurveTo(-10, -19, 4, -22);
+      ctx.stroke();
+      // Gleaming samurai crescent maedate crest
       ctx.fillStyle = accent;
       ctx.beginPath();
-      ctx.moveTo(-2, -24);
-      ctx.quadraticCurveTo(6, -34, 14, -22);
-      ctx.lineTo(4, -21);
+      ctx.moveTo(4, -21);
+      ctx.quadraticCurveTo(16, -34, 21, -40);
+      ctx.quadraticCurveTo(10, -27, 2, -19);
+      ctx.quadraticCurveTo(-6, -28, -14, -36);
+      ctx.quadraticCurveTo(-3, -24, 4, -21);
       ctx.closePath();
       ctx.fill();
       break;
     case 'monk_hood':
       ctx.fillStyle = silhouette;
       ctx.beginPath();
-      ctx.moveTo(-13, -6);
-      ctx.quadraticCurveTo(-12, -28, 3, -24);
-      ctx.quadraticCurveTo(13, -20, 11, -10);
+      ctx.moveTo(-15, -3);
+      ctx.quadraticCurveTo(-15, -29, 3, -25);
+      ctx.quadraticCurveTo(15, -20, 12, -8);
+      ctx.lineTo(6, -12);
+      ctx.lineTo(-11, -2);
       ctx.closePath();
       ctx.fill();
       ctx.strokeStyle = accent;
-      ctx.lineWidth = 1.4;
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(-12, -10);
-      ctx.quadraticCurveTo(0, -25, 11, -14);
+      ctx.moveTo(-13, -8);
+      ctx.quadraticCurveTo(0, -26, 11.5, -13);
       ctx.stroke();
       break;
     case 'horned_cowl':
       ctx.fillStyle = silhouette;
       ctx.beginPath();
       ctx.moveTo(-8, -18);
-      ctx.quadraticCurveTo(-18, -32, -11, -40);
-      ctx.quadraticCurveTo(-5, -28, -2, -20);
+      ctx.quadraticCurveTo(-22, -32, -13, -44);
+      ctx.quadraticCurveTo(-5, -29, -2, -20);
       ctx.closePath();
       ctx.fill();
       ctx.beginPath();
       ctx.moveTo(4, -19);
-      ctx.quadraticCurveTo(15, -34, 16, -42);
-      ctx.quadraticCurveTo(8, -28, 9, -18);
+      ctx.quadraticCurveTo(19, -35, 19, -46);
+      ctx.quadraticCurveTo(9, -29, 9, -18);
       ctx.closePath();
       ctx.fill();
-      if (helmetTag === 'oni_crest') {
-        ctx.strokeStyle = accent;
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.moveTo(6, -21);
-        ctx.quadraticCurveTo(13, -32, 15, -40);
-        ctx.stroke();
-      }
+      // Always highlight sweeping horned silhouette ridges in faction accent
+      ctx.strokeStyle = hexToRgba(accent, 0.85);
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(6, -21);
+      ctx.quadraticCurveTo(15, -33, 18, -43);
+      ctx.moveTo(-5, -21);
+      ctx.quadraticCurveTo(-14, -31, -12, -41);
+      ctx.stroke();
       break;
     case 'eclipse_crown':
       ctx.fillStyle = silhouette;
       const spikes = [-12, -6, 0, 6, 12];
       spikes.forEach((sx, idx) => {
-        const h = idx === 2 ? 42 : idx % 2 === 1 ? 34 : 28;
+        const h = idx === 2 ? 44 : idx % 2 === 1 ? 35 : 28;
         ctx.beginPath();
-        ctx.moveTo(sx - 3.5, -18);
+        ctx.moveTo(sx - 3.6, -18);
         ctx.lineTo(sx, -h);
-        ctx.lineTo(sx + 3.5, -18);
+        ctx.lineTo(sx + 3.6, -18);
         ctx.closePath();
         ctx.fill();
       });
-      // Floating miniature eclipse / frost halo behind crown
+      // Floating eclipse / frost halo behind crown
       ctx.strokeStyle = helmetTag === 'frost_crown' ? '#8ce9ff' : accent;
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(0, -22, 18, 0, Math.PI * 2);
+      ctx.arc(0, -23, 20, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = hexToRgba('#ffffff', 0.45);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(0, -23, 24, -Math.PI * 0.8, Math.PI * 0.35);
       ctx.stroke();
       break;
   }
 
-  // Piercing glowing eye slit
+  // Piercing expressive glowing eye slits with angular shadow warrior brow
   ctx.fillStyle = eyeColor;
   ctx.shadowColor = eyeColor;
-  ctx.shadowBlur = 8;
+  ctx.shadowBlur = 11;
   ctx.beginPath();
-  ctx.ellipse(5.8, -11.5, 3.1, 1.35, -0.18, 0, Math.PI * 2);
+  ctx.moveTo(1.8, -12.8);
+  ctx.lineTo(9.2, -10.8);
+  ctx.lineTo(5.6, -9.2);
+  ctx.lineTo(1.2, -11.0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(5.8, -11.4, 2.2, 1.0, -0.15, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffffff';
   ctx.fill();
   ctx.shadowBlur = 0;
 }
@@ -1007,6 +1077,59 @@ function drawWeapon(
       ctx.restore();
       return { tipX: 118, tipY: 0 };
     }
+    case 'chakram': {
+      // Gleaming razor war-ring with blazing outer energy rim
+      ctx.strokeStyle = silhouette;
+      ctx.lineWidth = 6.5;
+      ctx.beginPath();
+      ctx.arc(28, 0, 26, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = edge;
+      ctx.lineWidth = specialPulse > 0 ? 3.6 : 2.2;
+      ctx.beginPath();
+      ctx.arc(28, 0, 28, -Math.PI * 0.75, Math.PI * 0.75);
+      ctx.stroke();
+      ctx.strokeStyle = glow;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(28, 0, 22, 0, Math.PI * 2);
+      ctx.stroke();
+      // Grip wrap
+      ctx.fillStyle = accent;
+      ctx.fillRect(-4, -3.5, 10, 7);
+      ctx.restore();
+      return { tipX: 56, tipY: 0 };
+    }
+    case 'war_axe': {
+      // Massive bearded double-edged siege battle axe
+      ctx.fillStyle = silhouette;
+      ctx.fillRect(-26, -3.5, 114, 7);
+      // Heavy curved axe head
+      ctx.beginPath();
+      ctx.moveTo(60, -3);
+      ctx.quadraticCurveTo(68, -32, 92, -34);
+      ctx.quadraticCurveTo(106, 0, 92, 34);
+      ctx.quadraticCurveTo(68, 32, 60, 3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = edge;
+      ctx.lineWidth = specialPulse > 0 ? 3.2 : 2.2;
+      ctx.beginPath();
+      ctx.moveTo(92, -34);
+      ctx.quadraticCurveTo(108, 0, 92, 34);
+      ctx.stroke();
+      // Glowing core rune on head
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.moveTo(76, -8);
+      ctx.lineTo(86, 0);
+      ctx.lineTo(76, 8);
+      ctx.lineTo(70, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      return { tipX: 106, tipY: 0 };
+    }
   }
 }
 
@@ -1123,9 +1246,25 @@ function drawSkeleton(
 
   // Torso (broad shoulder martial arts silhouette)
   const armorTag = f.equippedArmorTag;
-  const torsoBaseW = armorTag === 'obsidian_cuirass' ? 22 * bs : armorTag === 'eclipse_plate' ? 23 * bs : 18 * bs;
-  const torsoTopW = armorTag === 'obsidian_cuirass' ? 30 * bs : armorTag === 'eclipse_plate' ? 32 * bs : 26 * bs;
+  const torsoBaseW = armorTag === 'obsidian_cuirass' ? 22 * bs : armorTag === 'eclipse_plate' ? 23 * bs : 19 * bs;
+  const torsoTopW = armorTag === 'obsidian_cuirass' ? 30 * bs : armorTag === 'eclipse_plate' ? 32 * bs : 27 * bs;
   drawLimb(ctx, hipX, hipY, shoulderX, shoulderY, torsoBaseW, torsoTopW, silhouette, rimColor, 0.28);
+
+  // Subtle glowing armor seam / energy core vein down chest
+  if (drawExtras) {
+    ctx.save();
+    ctx.strokeStyle = hexToRgba(accent, 0.58);
+    ctx.lineWidth = f.isBossFighter ? 2 : 1.3;
+    ctx.beginPath();
+    ctx.moveTo(lerp(hipX, shoulderX, 0.22), lerp(hipY, shoulderY, 0.22));
+    ctx.lineTo(lerp(hipX, shoulderX, 0.85), lerp(hipY, shoulderY, 0.85));
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(lerp(hipX, shoulderX, 0.56) - 8 * bs, lerp(hipY, shoulderY, 0.56) - 2);
+    ctx.lineTo(lerp(hipX, shoulderX, 0.56) + 8 * bs, lerp(hipY, shoulderY, 0.56) - 2);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   // Subtle samurai waist scabbard for katana users
   if (drawExtras && f.config.weapon === 'katana') {
@@ -1570,23 +1709,42 @@ export function drawFighter(
     ctx.restore();
   }
 
-  // Energy ready / special aura
-  if (f.energy >= f.maxEnergy || f.auraAlpha > 0.01) {
-    const aura = Math.max(f.energy >= f.maxEnergy ? 0.25 + Math.sin(time * 5.2) * 0.12 : 0, f.auraAlpha);
-    const ag = ctx.createRadialGradient(
-      f.x,
-      groundWorldY - f.y - 62 * f.config.heightScale,
-      8,
-      f.x,
-      groundWorldY - f.y - 62 * f.config.heightScale,
-      78
+  // Energy ready / special / Awakened Shadow Form aura
+  const inShadowForm = f.shadowFormTimer > 0;
+  if (inShadowForm || f.energy >= f.maxEnergy || f.auraAlpha > 0.01) {
+    const auraCy = groundWorldY - f.y - 62 * f.config.heightScale;
+    const baseAura = Math.max(
+      inShadowForm ? 0.82 + Math.sin(time * 9.5) * 0.16 : 0,
+      f.energy >= f.maxEnergy ? 0.25 + Math.sin(time * 5.2) * 0.12 : 0,
+      f.auraAlpha
     );
-    ag.addColorStop(0, hexToRgba(f.config.accentColor, aura * 0.45));
-    ag.addColorStop(1, 'rgba(0,0,0,0)');
+    const radius = inShadowForm ? 108 + Math.sin(time * 12) * 8 : 78;
+    const ag = ctx.createRadialGradient(f.x, auraCy, 8, f.x, auraCy, radius);
+    if (inShadowForm) {
+      ag.addColorStop(0, hexToRgba('#b86cff', baseAura * 0.56));
+      ag.addColorStop(0.52, hexToRgba(f.config.accentColor, baseAura * 0.36));
+      ag.addColorStop(1, 'rgba(0,0,0,0)');
+    } else {
+      ag.addColorStop(0, hexToRgba(f.config.accentColor, baseAura * 0.45));
+      ag.addColorStop(1, 'rgba(0,0,0,0)');
+    }
     ctx.fillStyle = ag;
     ctx.beginPath();
-    ctx.arc(f.x, groundWorldY - f.y - 62 * f.config.heightScale, 78, 0, Math.PI * 2);
+    ctx.arc(f.x, auraCy, radius, 0, Math.PI * 2);
     ctx.fill();
+
+    if (inShadowForm) {
+      ctx.save();
+      ctx.strokeStyle = hexToRgba('#e8b8ff', 0.65);
+      ctx.lineWidth = 2.2;
+      for (let k = 0; k < 2; k++) {
+        const ringR = 54 + k * 14 + Math.sin(time * 8 + k * Math.PI) * 5;
+        ctx.beginPath();
+        ctx.ellipse(f.x, auraCy + 6, ringR * 0.72, ringR * 1.05, time * (k === 0 ? 1.4 : -1.1), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
   }
 
   // Draw sweeping weapon motion trail in world space

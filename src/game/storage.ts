@@ -88,7 +88,26 @@ export const DEFAULT_PROGRESS: PlayerProgress = {
   aiDifficulty: 'normal',
 };
 
-const VALID_FIGHTERS: FighterId[] = ['kaelen', 'sora', 'bram', 'veyra', 'draven', 'malakor'];
+const VALID_FIGHTERS: FighterId[] = [
+  'kaelen',
+  'sora',
+  'bram',
+  'veyra',
+  'draven',
+  'malakor',
+  'kuro',
+  'renji',
+  'akane',
+  'valerius',
+  'takeshi',
+  'kenzo',
+  'vaelor',
+  'yuki',
+  'boris',
+  'ignis',
+  'volcan',
+  'aether',
+];
 const VALID_ARENAS: ArenaId[] = [
   'ancient_temple',
   'dark_forest',
@@ -98,6 +117,7 @@ const VALID_ARENAS: ArenaId[] = [
   'forgotten_village',
   'underground_arena',
   'moonlit_battlefield',
+  'dragon_sanctuary',
   'final_shadow',
 ];
 const VALID_WEAPONS: WeaponItemId[] = WEAPON_CATALOG.map((w) => w.id);
@@ -335,7 +355,44 @@ export function sanitizeProgress(parsed: Partial<PlayerProgress>): PlayerProgres
         ? parsed.aiDifficulty
         : 'normal',
     keyBindings: sanitizeKeyBindings(parsed.keyBindings),
+    fighterSkins: sanitizeStringMap(parsed.fighterSkins),
+    unlockedSkins: sanitizeStringArrayMap(parsed.unlockedSkins),
+    fighterXp: sanitizeNumberMap(parsed.fighterXp),
+    fighterWins: sanitizeNumberMap(parsed.fighterWins),
   };
+}
+
+function sanitizeStringMap(raw: unknown): Partial<Record<FighterId, string>> | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const out: Partial<Record<FighterId, string>> = {};
+  for (const id of VALID_FIGHTERS) {
+    const val = (raw as Record<string, unknown>)[id];
+    if (typeof val === 'string' && val.length > 0 && val.length <= 40) out[id] = val;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function sanitizeStringArrayMap(raw: unknown): Partial<Record<FighterId, string[]>> | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const out: Partial<Record<FighterId, string[]>> = {};
+  for (const id of VALID_FIGHTERS) {
+    const val = (raw as Record<string, unknown>)[id];
+    if (Array.isArray(val)) {
+      const clean = Array.from(new Set(val.filter((s): s is string => typeof s === 'string' && s.length > 0 && s.length <= 40)));
+      if (clean.length > 0) out[id] = clean;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function sanitizeNumberMap(raw: unknown): Partial<Record<FighterId, number>> | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const out: Partial<Record<FighterId, number>> = {};
+  for (const id of VALID_FIGHTERS) {
+    const val = (raw as Record<string, unknown>)[id];
+    if (typeof val === 'number' && Number.isFinite(val) && val > 0) out[id] = Math.floor(val);
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 function sanitizeKeyBindings(raw: unknown): Partial<Record<string, string[]>> | undefined {
