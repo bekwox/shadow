@@ -192,11 +192,11 @@ export function validateFirebaseEnv(raw: Record<string, string | undefined>): Fi
 function readRawEnv(): Record<string, string | undefined> {
   const env = (import.meta.env ?? {}) as Record<string, string | undefined>;
   return {
-    VITE_FIREBASE_API_KEY: env.VITE_FIREBASE_API_KEY,
-    VITE_FIREBASE_AUTH_DOMAIN: env.VITE_FIREBASE_AUTH_DOMAIN,
-    VITE_FIREBASE_DATABASE_URL: env.VITE_FIREBASE_DATABASE_URL,
-    VITE_FIREBASE_PROJECT_ID: env.VITE_FIREBASE_PROJECT_ID,
-    VITE_FIREBASE_APP_ID: env.VITE_FIREBASE_APP_ID,
+    VITE_FIREBASE_API_KEY: env.vite_firebase_api_key || env.VITE_FIREBASE_API_KEY,
+    VITE_FIREBASE_AUTH_DOMAIN: env.vite_firebase_auth_domain || env.VITE_FIREBASE_AUTH_DOMAIN,
+    VITE_FIREBASE_DATABASE_URL: env.vite_firebase_database_url || env.VITE_FIREBASE_DATABASE_URL,
+    VITE_FIREBASE_PROJECT_ID: env.vite_firebase_project_id || env.VITE_FIREBASE_PROJECT_ID,
+    VITE_FIREBASE_APP_ID: env.vite_firebase_app_id || env.VITE_FIREBASE_APP_ID,
   };
 }
 

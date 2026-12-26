@@ -10,6 +10,7 @@ const ROOT_DIR = path.dirname(fileURLToPath(import.meta.url));
 export default defineConfig(() => {
   return {
     base: '/',
+    envPrefix: ['VITE_', 'vite_'],
     plugins: [
       react(),
       tailwindcss(),
